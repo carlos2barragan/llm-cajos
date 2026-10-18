@@ -1,0 +1,53 @@
+﻿🧠 llm-cajos v2: 27.5 millones de parámetros
+📚 Datos: 553 M tokens de entreno, 5.6 M de validación
+paso     0 | loss entreno 8.398 | valid 8.400 | lr 3.3e-06 | 0.0 min
+   📝 muestra: Once upon a timeobile WhileR him bra modest modestvel club� understandpping without smelled� pastry flashention boot�washer Lpack before cats sticks store ordinary   packedFluffy oat� scoot fr soldier'sention spell� inc hayich borw wonderedither wand never continuedady knee throw means drew kids cushowerexpectedexpectedAmy ugly pencil surf ben knee mail surf rest belonged playful bor original im im joined Emilyage sister mail daddy Daddy soldier scootpaGoYouelp solAmy surf surfedyR brilliant sucineine spell distaghetti worry knot otter Tw upsetilt� cave adventuredyAmy man gener Bear base amaz mail helpfulich
+paso   250 | loss entreno 2.842 | valid 2.822 | lr 8.4e-04 | 2.1 min
+paso   500 | loss entreno 1.956 | valid 1.946 | lr 1.0e-03 | 4.1 min
+paso   750 | loss entreno 1.733 | valid 1.729 | lr 9.9e-04 | 6.2 min
+paso  1000 | loss entreno 1.628 | valid 1.626 | lr 9.7e-04 | 8.2 min
+   📝 muestra: Once upon a time, there was a little boy named Tim. Tim had a new toy car that he loved very much. One day, Tim found a cheap, cheap ball in his room. He was very happy and wanted to play with it all day. Tim decided to take his cheap ball to the park. He put the ball in his bag and went to play. While he was playing, he saw a small bug in her hair. The bug looked at Tim and said, "Rouch! You can't find my friend anymore!" Tim was surprised and didn't know what to do. He wanted
+paso  1250 | loss entreno 1.547 | valid 1.560 | lr 9.4e-04 | 10.3 min
+paso  1500 | loss entreno 1.493 | valid 1.471 | lr 9.1e-04 | 12.4 min
+paso  1750 | loss entreno 1.461 | valid 1.460 | lr 8.6e-04 | 14.4 min
+paso  2000 | loss entreno 1.416 | valid 1.424 | lr 8.2e-04 | 16.5 min
+   📝 muestra: Once upon a time, there was a big, impressive lion. He loved to roar very loud. One day, he found a letter in the mail box. The letter was from a little bird. The lion wanted to help the little bird. So, he cut the letter and put it in the mail box for the little bird. He put the letter in the box and the bird was very happy. But, the little bird's wings were not a bird! It was a bird! The little bird was so happy. The lion and the bird became good friends. They played and roared together every day
+paso  2250 | loss entreno 1.413 | valid 1.406 | lr 7.6e-04 | 18.5 min
+paso  2500 | loss entreno 1.375 | valid 1.369 | lr 7.1e-04 | 20.5 min
+paso  2750 | loss entreno 1.357 | valid 1.356 | lr 6.5e-04 | 22.5 min
+paso  3000 | loss entreno 1.327 | valid 1.339 | lr 5.9e-04 | 24.5 min
+   📝 muestra: Once upon a time, there was a big, colorful yacht. It was very pretty and had many colors of colors. A little girl named Lucy wanted to ride on the yacht. Lucy asked her mom, "Can we ride the yacht?" Her mom said, "No, Lucy. We must be back home." Lucy was sad, but she listened to her mom. The next day, Lucy and her mom went to ride the yacht. Lucy saw a big, colorful bird. The bird said, "Hello, Lucy. I know where you can play with me." Lucy was so happy, she forgot her
+paso  3250 | loss entreno 1.302 | valid 1.317 | lr 5.3e-04 | 26.5 min
+paso  3500 | loss entreno 1.272 | valid 1.292 | lr 4.6e-04 | 28.5 min
+paso  3750 | loss entreno 1.286 | valid 1.282 | lr 4.0e-04 | 30.6 min
+paso  4000 | loss entreno 1.266 | valid 1.263 | lr 3.5e-04 | 32.6 min
+   📝 muestra: Once upon a time, there was a boy named Tim. Tim had a toy made of tape. He loved to play with it all day. One day, he saw a big dog in his yard. The dog was very alert and wanted to play with Tim's tape too. "Can I play with your tape?" Tim asked the dog. The dog said, "Yes, but we must share." Tim did not want to share his tape, but the dog was always alert and ready to listen. They played together, but Tim started to forget. He left his tape at home and looked for it everywhere
+paso  4250 | loss entreno 1.237 | valid 1.245 | lr 2.9e-04 | 34.6 min
+paso  4500 | loss entreno 1.233 | valid 1.249 | lr 2.5e-04 | 36.6 min
+paso  4750 | loss entreno 1.227 | valid 1.247 | lr 2.0e-04 | 38.6 min
+paso  5000 | loss entreno 1.210 | valid 1.225 | lr 1.7e-04 | 40.6 min
+   📝 muestra: Once upon a time, in a big forest, there lived a little bunny named Bobo. Bobo loved to hop and play with his friends. One day, he met a new friend, a small bird named Tweet. "Hi, I'm Bobo," said the bunny. "Do you want to play with me today?" "Yes, I do!" said Tweet. "Let's play near the big tree." Bobo and Tweet played and laughed all day long. They became best friends and had lots of fun together. And from that day on, Bobo and Tweet always played together near the big tree.
+paso  5250 | loss entreno 1.204 | valid 1.237 | lr 1.4e-04 | 42.7 min
+paso  5500 | loss entreno 1.193 | valid 1.220 | lr 1.2e-04 | 44.7 min
+paso  5750 | loss entreno 1.193 | valid 1.215 | lr 1.0e-04 | 46.7 min
+paso  6000 | loss entreno 1.190 | valid 1.197 | lr 1.0e-04 | 48.7 min
+   📝 muestra: Once upon a time, there was a little girl named Lily. She loved to eat candy. One day, she went to the store with her mom. They saw a big jar of spicy candy. Lily wanted to eat all the sweet things in the store. Lily tried to grab a candy, but her mom said, "No, Lily. We are not for you." Lily felt sad and started to cry. She started to pray for her mom to buy her candy. As she closed her eyes, she heard a voice. "I am sorry," the voice said. "I will buy your candy if you
+
+✅ Entrenamiento terminado en 48.7 min. Mejor loss valid: 1.197
+
+===== llm-cajos v2: 'Once upon a time' =====
+Once upon a time there was a little girl. She was three years old and very brave. 
+One day, she went to the park with her mom. As they were walking, the little girl saw a big, green frog. 
+The frog hopped around and said "Hello! What are you doing?" 
+The little girl nodded and said, "I'm looking for a frog!" 
+The frog hopped away and the little girl started to follow it. She kept following it and eventually found a green frog. 
+The little girl thought it was very funny and began to laugh. She laughed and laughed. The frog was so happy to have a new friend. 
+The little girl and the frog had a lot of fun together and the frog kept following her everywhere. It was the best time ever!
+
+===== llm-cajos v2: 'Tom and his dog' =====
+Tom and his dog, Spot, went to the kitchen. They saw a big box in the corner. Tom and Spot wanted to see what was inside the box. They opened the box together. Inside, they found a big cake!
+Tom and Spot were very happy. They did not know where the cake came from. But then, they saw that it was not a normal cake. It was a magic cake! The cake was their pet, and they played with it all day. Tom and Spot had the best birthday ever.
+
+===== llm-cajos v2: 'The little dragon was sad because' =====
+The little dragon was sad because it could not fly high like the other birds. It wanted to stay a little and play with the other birds. But it was very brave and kept trying.
+One day, the little dragon met a kind bird. The bird knew that the little dragon had a big heart, and it wanted to help. So, the bird gave the little dragon a big hug and flew up into the sky. The little dragon was so happy! Now, it could play with the other birds, and they all lived happily in the forest. The little dragon was not only a little dragon, but a hero who loved to fly.

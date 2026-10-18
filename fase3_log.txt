@@ -1,0 +1,50 @@
+﻿🧠 llm-cajos tiene 10.81 millones de parámetros
+paso     0 | loss entreno 4.630 | valid 4.633 | 0.1 min
+   📝 muestra: —vó5s2UacÚScaÉ.(2b)Sv)aDuü,X?óC7U0aHy»ùü4UQ3Nó0QQooBj,..bÚ0ü5CA.(Ñ¡(0DOyÍ:hÚXb(püVHú';ÚI2«:vWQd!:Sñ3Xy:p.ü?H—07úyü¡ú(v,s:s5»«áQ¿0gé5',E—NY»vts]4!.7OÓüd
+paso   250 | loss entreno 2.195 | valid 2.198 | 0.7 min
+paso   500 | loss entreno 1.734 | valid 1.744 | 1.2 min
+paso   750 | loss entreno 1.485 | valid 1.510 | 1.8 min
+paso  1000 | loss entreno 1.349 | valid 1.376 | 2.3 min
+   📝 muestra: — Si desposible ser —respondió Sancho—. Digo que a todo es oído de caballero en el más venta, a él y desde la memosa aventura.  — No se haga —respondió
+paso  1250 | loss entreno 1.267 | valid 1.309 | 2.9 min
+paso  1500 | loss entreno 1.213 | valid 1.266 | 3.4 min
+paso  1750 | loss entreno 1.183 | valid 1.251 | 4.0 min
+paso  2000 | loss entreno 1.144 | valid 1.220 | 4.5 min
+   📝 muestra: —. Porque, si estoy vuestra merced tengo mucha solicia servida de celos. Todo eso juró al estárimo ayudad de la Mancha y no se le parece, que yo me ent
+paso  2250 | loss entreno 1.112 | valid 1.206 | 5.1 min
+paso  2500 | loss entreno 1.085 | valid 1.177 | 5.7 min
+paso  2750 | loss entreno 1.068 | valid 1.179 | 6.2 min
+paso  3000 | loss entreno 1.050 | valid 1.175 | 6.8 min
+   📝 muestra: — ¿Qué quieres decir que este caso?  — Señor —respondió don Quijote—; pero, ¿qué fuera rey de la misma prevención? —dijo el fuego—. En efeto, como es f
+paso  3250 | loss entreno 1.030 | valid 1.162 | 7.4 min
+paso  3500 | loss entreno 1.009 | valid 1.157 | 7.9 min
+paso  3750 | loss entreno 0.995 | valid 1.153 | 8.5 min
+paso  4000 | loss entreno 0.981 | valid 1.153 | 9.0 min
+   📝 muestra: — De modo de mi noche aventura que han dado no le puede esperar a mi aldea y el barbero, y que si Dios me acuerde a servir al cielo o nos vea entonces 
+paso  4250 | loss entreno 0.963 | valid 1.149 | 9.6 min
+paso  4500 | loss entreno 0.950 | valid 1.147 | 10.2 min
+paso  4750 | loss entreno 0.938 | valid 1.145 | 10.7 min
+paso  5000 | loss entreno 0.921 | valid 1.143 | 11.2 min
+   📝 muestra: —respondió don Quijote— que me ha de estar contento y más que el caballero andante que el viento de mi señora Dulcinea del Toboso es cosa en su mala si
+
+✅ Entrenamiento terminado en 11.3 min. Mejor loss valid: 1.143
+💾 Modelo guardado en llm_cajos.pt
+
+===== llm-cajos escribe (modelo final) =====
+— De todo lo que me aconteciere, de mí sé decir que, si
+algunos han de ser sus pocas y muchas veces nunca me hallo: que el caballero
+de la Triste Figura, que apenas hallará en lo que me preguntare.
+
+— No estamos en eso sentido, si es de los que vieron —respondió don Quijote—,
+bien por todos y ayudaron a su lado de capítulos.
+
+— Eso digo yo —respondió Sancho—: que la señora, si es que el que tiene se usa,
+es mucho más honrado y en esto de las sierras.
+
+— Así es —dijo don Quijote—. «Preguntó a Anselmo lo que he dicho, porque
+yo tengo de pensar, y no sé confesar lo que es tan destraído yo como él y que
+quisiere.
+
+— ¿No hay qué honra cosa que vais —respondió Sancho—, que por ese medio de
+buena gana sus padres no puede pensar, y vamos dejarme de presentar con ellas ni
+con voluntad temeridad de s

@@ -1,0 +1,100 @@
+¿Por qué el cielo es azul?
+¿Cuántos planetas hay en el sistema solar?
+¿Quién pintó la Mona Lisa?
+¿Cuál es la capital de Francia?
+¿Qué es la fotosíntesis?
+¿Cómo se hace una tortilla de patatas?
+¿Qué es el ADN?
+¿Cuál es el río más largo del mundo?
+¿Qué es la gravedad?
+¿Cómo funciona un motor de coche?
+¿Qué es una función en programación?
+¿Cómo hago un bucle for en Python?
+¿Qué diferencia hay entre una lista y un diccionario en Python?
+¿Qué es una base de datos?
+¿Qué es HTML?
+¿Cuánto es 15 por 12?
+¿Qué es un número primo?
+Explícame el teorema de Pitágoras
+¿Qué es la inflación?
+¿Cómo puedo ahorrar dinero?
+Dame consejos para dormir mejor
+¿Qué ejercicios son buenos para empezar en el gimnasio?
+¿Cómo puedo mejorar mi concentración al estudiar?
+Escribe un poema corto sobre el mar
+Recomiéndame un libro clásico
+¿Quién fue Simón Bolívar?
+¿Cuándo terminó la Segunda Guerra Mundial?
+¿Qué es el cambio climático?
+¿Cómo se forma un arcoíris?
+¿Qué es un agujero negro?
+Traduce al inglés: me gusta mucho aprender cosas nuevas
+¿Qué es la internet?
+¿Cómo funciona una vacuna?
+¿Qué animal es el más rápido del mundo?
+¿Qué es un volcán?
+Dame una receta fácil para la cena
+¿Cuál es la diferencia entre clima y tiempo?
+¿Qué es Linux?
+¿Qué es la memoria RAM?
+¿Cómo escribo un correo formal?
+¿Qué es la energía solar?
+¿Cómo funciona el corazón humano?
+¿Qué es una célula?
+¿Por qué hay estaciones del año?
+¿Qué es la Revolución Francesa?
+¿Quién fue Cristóbal Colón?
+¿Qué es la democracia?
+¿Cuál es el océano más grande?
+¿Qué es un ecosistema?
+¿Cómo se calcula el área de un círculo?
+¿Qué es una fracción?
+¿Cómo resuelvo una ecuación de primer grado?
+¿Qué es el porcentaje y cómo se calcula?
+¿Qué es una variable en programación?
+¿Qué es Git y para qué sirve?
+¿Qué es un algoritmo?
+¿Cómo invierto una cadena de texto en Python?
+¿Qué es una clase en programación orientada a objetos?
+¿Qué es JavaScript?
+¿Cómo leo un archivo de texto en Python?
+¿Qué es un sistema operativo?
+¿Qué es un procesador?
+¿Qué diferencia hay entre un SSD y un disco duro?
+¿Cómo puedo proteger mis contraseñas?
+¿Qué es el phishing?
+¿Cómo puedo aprender inglés más rápido?
+Dame consejos para hablar en público
+¿Cómo organizo mejor mi tiempo?
+¿Qué hago si estoy estresado?
+¿Qué beneficios tiene beber agua?
+¿Cuántas horas debería dormir?
+¿Cómo preparo un currículum?
+¿Qué preguntas hacen en una entrevista de trabajo?
+Escribe un mensaje para felicitar a un amigo por su cumpleaños
+Escribe una historia corta sobre un dragón
+Dame tres ideas para un regalo
+¿Qué es el Renacimiento?
+¿Quién escribió Cien años de soledad?
+¿Qué es la música clásica?
+¿Cómo se cuida una planta de interior?
+¿Por qué los gatos ronronean?
+¿Cuánto vive un perro?
+¿Qué es la Luna?
+¿Cómo funcionan los aviones?
+¿Qué es la electricidad?
+¿Qué es un átomo?
+¿Qué es la evolución?
+Resume la historia de Caperucita Roja
+¿Cuál es la diferencia entre ser y estar?
+¿Cuándo se usa la tilde en español?
+¿Qué es una metáfora?
+¿Qué significa la palabra efímero?
+¿Cómo hago una lista de la compra saludable?
+¿Qué es el interés compuesto?
+¿Qué es una criptomoneda?
+¿Cómo funciona el GPS?
+¿Qué es la realidad virtual?
+¿Cuánto es la raíz cuadrada de 144?
+Convierte 100 grados Fahrenheit a Celsius
+¿Qué es un huracán?

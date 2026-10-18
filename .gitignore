@@ -1,0 +1,13 @@
+# Entorno de Python
+.venv/
+__pycache__/
+
+# Modelos entrenados y pesos (pesados; se regeneran con los scripts de cada fase)
+*.pt
+*.safetensors
+
+# Datos grandes o descargables
+datos/tinystories/
+
+# Imágenes generadas por cajos
+imagenes/
