@@ -33,6 +33,9 @@ fase5_finetune.py          LoRA sobre Qwen            -> llm_cajos_lora/
 cajos.py                   Piezas comunes: cargar modelo, generar en streaming
 chat_cajos.py              Chat en la terminal
 app_cajos.py               Chat en el navegador (Gradio)
+programador_cajos.py       Asistente de código en la terminal (lee, edita y ejecuta)
+cajos-code.bat             Lanzador del asistente de código desde cualquier carpeta
+test_programador.py        Tests del asistente de código (no cargan el modelo)
 rag.py / rag_indexar.py    Búsqueda semántica en documentos propios
 imagenes.py                Generación de imágenes con SD-Turbo
 utiles_entreno.py          Evaluación y gráficas de loss compartidas
@@ -77,6 +80,29 @@ python app_cajos.py                  # navegador -> http://127.0.0.1:7860
 En el chat, empieza un mensaje con **"dibuja…"** para pedir una imagen. Comandos
 de la terminal: `salir`, `nuevo` (borra la memoria) y `rag` (activa/desactiva los
 documentos).
+
+## cajos programador (IA de terminal para programar)
+
+Un asistente de código al estilo de Claude Code que corre en local. Trabaja sobre la
+carpeta donde lo lanzas: lee y busca en los archivos, los edita mostrando el diff y
+ejecuta comandos, siempre pidiéndote permiso para lo que cambia algo.
+
+```powershell
+cd C:\ruta\de\tu\proyecto
+C:\Users\bcarl\llm-cajos\cajos-code.bat          # o añade llm-cajos al PATH y usa: cajos-code
+cajos-code C:\otro\proyecto                       # otro proyecto
+cajos-code --modelo cajos                         # tu LoRA en vez del modelo de código
+python -m unittest test_programador.py           # tests, sin GPU
+```
+
+- Herramientas del modelo: `read_file`, `list_dir`, `search`, `edit_file`, `write_file`, `run_command`.
+- Permisos: `s` (sí), `n` (no) o `t` (sí a todo durante la sesión). No puede salir de la carpeta del proyecto.
+- Comandos: `/ayuda`, `/nuevo` (borra la conversación), `/salir`. `Ctrl+C` corta una respuesta.
+- Si el proyecto tiene un `CAJOS.md`, sus instrucciones se añaden al prompt (como `CLAUDE.md`).
+- Cerebro por defecto: `Qwen/Qwen2.5-Coder-3B-Instruct` (~6 GB, se descarga la primera vez y cabe
+  en 8 GB de VRAM). Con 1.5B (cajos o el Qwen base) se probó y habla de editar pero nunca llama a las
+  herramientas: el LoRA de identidad le hace olvidar ese formato. `--modelo` acepta cualquier modelo
+  instruct de Hugging Face que quepa en tu GPU.
 
 ## RAG
 

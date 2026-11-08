@@ -44,10 +44,11 @@ def cargar_pintor():
         return None
 
 
-def generar_en_vivo(modelo, tok, mensajes, temperatura=0.4, max_tokens=500):
-    """Genera la respuesta en otro hilo y la va entregando trozo a trozo (streaming)."""
+def generar_en_vivo(modelo, tok, mensajes, temperatura=0.4, max_tokens=500, herramientas=None):
+    """Genera la respuesta en otro hilo y la va entregando trozo a trozo (streaming).
+    Con `herramientas` (esquemas JSON) la plantilla de Qwen le explica al modelo cómo llamarlas."""
     from transformers import TextIteratorStreamer
-    prompt = tok.apply_chat_template(mensajes, tokenize=False, add_generation_prompt=True)
+    prompt = tok.apply_chat_template(mensajes, tools=herramientas, tokenize=False, add_generation_prompt=True)
     ids = tok(prompt, return_tensors="pt").to(modelo.device)
     streamer = TextIteratorStreamer(tok, skip_prompt=True, skip_special_tokens=True)
     Thread(target=modelo.generate, kwargs=dict(**ids, streamer=streamer, max_new_tokens=max_tokens,
