@@ -51,7 +51,21 @@ def generar_en_vivo(modelo, tok, mensajes, temperatura=0.4, max_tokens=500, herr
     prompt = tok.apply_chat_template(mensajes, tools=herramientas, tokenize=False, add_generation_prompt=True)
     ids = tok(prompt, return_tensors="pt").to(modelo.device)
     streamer = TextIteratorStreamer(tok, skip_prompt=True, skip_special_tokens=True)
-    Thread(target=modelo.generate, kwargs=dict(**ids, streamer=streamer, max_new_tokens=max_tokens,
-                                               do_sample=True, temperature=temperatura, top_p=0.9,
-                                               repetition_penalty=1.1, pad_token_id=tok.eos_token_id)).start()
+
+    def _generar():
+        try:
+            modelo.generate(
+                **ids,
+                streamer=streamer,
+                max_new_tokens=max_tokens,
+                do_sample=True,
+                temperature=temperatura,
+                top_p=0.9,
+                repetition_penalty=1.1,
+                pad_token_id=tok.eos_token_id,
+            )
+        except Exception as e:
+            streamer.on_finalized_text(f"\n[Error interno de generación: {e}]", stream_end=True)
+
+    Thread(target=_generar, daemon=True).start()
     yield from streamer

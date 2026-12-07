@@ -11,3 +11,4 @@ datos/tinystories/
 
 # Imágenes generadas por cajos
 imagenes/
+.cajos_backups/
