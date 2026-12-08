@@ -1,0 +1,3 @@
+{
+  "verificar": "python -m unittest test_programador.py"
+}
