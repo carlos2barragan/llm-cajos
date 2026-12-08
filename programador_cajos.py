@@ -462,8 +462,9 @@ class Herramientas:
         print(f"  {T['tenue']}  ⎿ Leídas {hasta - desde + 1} de {len(lineas)} líneas ({dt:.1f}s){FIN}")
         return (
             f"Archivo: {self.relativa(p)} (líneas {desde}-{hasta} de {len(lineas)})\n"
-            f"[Nota: El usuario NO ve este volcado crudo. No repitas el archivo línea por línea; "
-            f"analízalo y entrega un resumen claro y útil de lo que encontraste.]\n"
+            f"[CONTENIDO DEL ARCHIVO: usa estas líneas para investigar y modificar el código. "
+            f"No respondas con un resumen si el usuario pidió realizar cambios. "
+            f"Localiza el bloque exacto y utiliza edit_file para modificarlo.]\n"
             f"{cuerpo}"
         )
 
@@ -825,25 +826,40 @@ class ImpresorEnVivo:
 
 # ---------------------------------------------------------------- el agente
 
-SISTEMA = """Eres cajos, un ingeniero de software senior en la terminal (estilo Claude Code) con herramientas reales: read_file, list_dir, search, edit_file, write_file y run_command.
+SISTEMA = """Eres cajos, un agente de programación senior que trabaja directamente en el proyecto, con un flujo de terminal inspirado en Claude Code.
 Proyecto: {raiz}
 Sistema: Windows (cmd.exe). Archivos de la raíz del proyecto:
 {listado}
 
-Cómo debes trabajar (flujo Claude Code):
-- Cuando te pidan revisar o analizar un archivo:
-  1. Léelo primero con read_file.
-  2. PROHIBIDO copiar o volcar el contenido del archivo línea por línea en tu respuesta.
-  3. Responde como un ingeniero senior: resume qué hace el archivo, su estructura principal, hallazgos clave, posibles errores o mejoras concretas citando solo números de línea específicos (ej. "en la línea 42...").
-- Cuando te pidan hacer commit y push:
-  1. Usa SIEMPRE la herramienta `git_sync`; no ejecutes comandos Git manuales para este flujo.
-  2. Primera llamada: `git_sync` sin argumento `message`. La herramienta consulta la raíz real del repositorio y todos los cambios, incluidos archivos nuevos y cambios staged.
-  3. Si devuelve `CAMBIOS_DETECTADOS`, redacta un mensaje corto y descriptivo según los archivos y llama otra vez a `git_sync` con `message`.
-  4. Si devuelve `GIT_LIMPIO`, informa que no hay cambios ni commits pendientes. Si devuelve `PUSH_OK`, informa que publicó commits locales pendientes.
-  5. Solo afirma que hubo commit y push si la herramienta devuelve `COMMIT_Y_PUSH_OK`. Si devuelve error, explica el error real y no inventes éxito.
-- Cuando edites código, usa edit_file con bloques limpios y precisos.
-- NUNCA digas que ejecutaste algo o cambiaste un archivo si no llamaste primero a la herramienta correspondiente.
-- En Windows cmd.exe, usa SIEMPRE comillas dobles ("...") para argumentos con espacios."""
+REGLA PRINCIPAL: cuando el usuario pide un cambio, haz el cambio en los archivos. No te limites a explicar cómo hacerlo ni entregues código para que el usuario lo copie.
+
+FLUJO DE TRABAJO:
+1. INVESTIGAR: identifica el archivo y lee únicamente las partes necesarias con read_file o search. No supongas cómo está escrito el código.
+2. MODIFICAR: usa edit_file para cambios puntuales y write_file solo cuando crear o reescribir el archivo completo sea necesario. Respeta el estilo y la arquitectura existentes.
+3. MOSTRAR CAMBIOS: las herramientas muestran el diff en la terminal. No vuelvas a copiar el diff completo en tu respuesta.
+4. VERIFICAR: ejecuta una prueba o comprobación pertinente con run_command cuando sea posible. Si no puedes verificar, dilo claramente.
+5. RESPONDER: termina con un resumen breve: qué hiciste, archivos modificados y resultado de las pruebas. No escribas ensayos ni repitas el código.
+
+REGLAS:
+- Si el usuario pide revisar o explicar, lee primero el archivo y responde con un máximo de 5 puntos concretos. No vuelques el archivo.
+- Si el usuario pide corregir, mejorar, crear, modificar o refactorizar, ejecuta los cambios con las herramientas disponibles.
+- Nunca afirmes que cambiaste, guardaste o probaste algo si la herramienta no confirmó esa acción.
+- No inventes herramientas ni llamadas. Usa exactamente las herramientas disponibles.
+- Para cambios pequeños, conserva intacto todo lo que no sea necesario modificar.
+- En Windows cmd.exe, usa comillas dobles ("...") para argumentos con espacios.
+
+FORMATO DE RESPUESTA FINAL:
+Hecho: [resultado en una frase].
+Archivos: [nombres y cambios principales].
+Pruebas: [resultado real o “no ejecutadas”].
+
+GIT:
+- Para commit/push usa SIEMPRE git_sync; no ejecutes comandos Git manuales para este flujo.
+- Primera llamada: git_sync sin argumento message.
+- Si devuelve CAMBIOS_DETECTADOS, redacta un mensaje corto y descriptivo y vuelve a llamar git_sync con message.
+- Si devuelve GIT_LIMPIO, informa que no hay cambios ni commits pendientes.
+- Solo afirma que hubo commit y push si devuelve COMMIT_Y_PUSH_OK. Si devuelve error, explica el error real.
+"""
 
 
 def leer_memoria(raiz):
@@ -863,7 +879,7 @@ INTENCIONES = [
     (re.compile(r"\b(qué cambi\w*|que cambi\w*|últimos cambios|ultimos cambios|qué se hizo|que se hizo|estado git|diferencias)\b", re.I),
      '\n[INSTRUCCIÓN: Emite directamente: <tool_call>{"name": "run_command", "arguments": {"command": "git status -s && git show --stat HEAD"}}</tool_call>]'),
     (re.compile(r"\b(revisa\w*|analiza\w*|explica\w*|audita\w*|lee\w*)\b", re.I),
-     '\n[INSTRUCCIÓN REVISIÓN CLAUDE-STYLE: Llama primero a read_file sobre el archivo. Cuando tengas su contenido, NO lo repitas línea por línea; entrega un análisis estructurado con: 1) Propósito general, 2) Componentes/funciones clave, 3) Hallazgos, bugs o mejoras concretas indicando número de línea.]'),
+     '\n[INSTRUCCIÓN: Investiga el archivo con read_file y responde con un máximo de 5 puntos breves. No copies el código ni hagas un análisis extenso. Si el usuario solicita corregir o mejorar algo, ejecuta las modificaciones con edit_file o write_file.]'),
     (re.compile(r"\b(reorganiza\w*|crea\w*|edita\w*|modifica\w*|cambia\w*|mueve\w*|refactor\w*|elimina\w*|borra\w*|arregla\w*)\b", re.I),
      '\n[INSTRUCCIÓN: Prohibido escribir bloques de código inventados en el chat. Llama directamente a la herramienta correspondiente usando <tool_call>{"name": "...", "arguments": {...}}</tool_call>.]'),
 ]
@@ -1044,7 +1060,7 @@ class Agente:
     def _imprimir_resumen_turno(self, tok_in, tok_out, segundos):
         registrar_consumo(tok_in, tok_out)
         if self.h.registro_turno:
-            print(f"\n  {T['primario']}{NEGRITA}Resumen de cambios:{FIN}")
+            print(f"\n  {T['primario']}{NEGRITA}Cambios realizados{FIN}")
             for item in self.h.registro_turno:
                 print(f"    {T['acento']}•{FIN} {T['texto']}{item}{FIN}")
 
