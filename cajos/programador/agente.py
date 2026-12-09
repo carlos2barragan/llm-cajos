@@ -273,6 +273,14 @@ class Agente:
         self.limite_contexto = prov.contexto
         self.h.redactar = self.enr.modo != "local" or self.enr.forzar_nube
 
+    @staticmethod
+    def _mostrar_retenido(impresor, respuesta):
+        """En una revisión sin inspeccionar la respuesta se retiene; si el turno se corta (Ctrl+C o fallo del proveedor)
+        lo que el modelo ya había escrito se muestra en vez de perderse."""
+        texto = extraer_llamadas(respuesta)[0] if respuesta.strip() else ""
+        if impresor.callado and texto and not impresor.imprimio_algo:
+            print(f"  {T['texto']}{NEGRITA}●{FIN} {T['texto']}{texto}{FIN}")
+
     def _usa_muletas(self):
         return True if self.enr is None else self.enr.activo().muletas
 
@@ -432,6 +440,7 @@ class Agente:
                             nativas.append(dato)
                 except KeyboardInterrupt:
                     impresor.terminar()
+                    self._mostrar_retenido(impresor, respuesta)
                     reloj = None
                     tok_out = self._contar_tokens_texto(respuesta)
                     tok_out_turno += tok_out
@@ -444,6 +453,7 @@ class Agente:
                     reloj = None
                     if self._escalar("el modelo local falló"):
                         continue
+                    self._mostrar_retenido(impresor, respuesta)
                     print(f"  {T['error']}✗ {e}{FIN}")
                     self._imprimir_resumen_turno(tok_in_turno, tok_out_turno, time.perf_counter() - inicio_turno)
                     return ""

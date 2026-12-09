@@ -87,6 +87,32 @@ def _es_comando_seguro(command):
     return bool(SEGUROS.match(command))
 
 
+def ejecutar_con_limite(comando, cwd, timeout):
+    """Ejecuta un comando de shell y devuelve (código, salida). Si pasa el tiempo lanza TimeoutExpired tras matar TODO el
+    árbol de procesos: con subprocess.run(shell=True) en Windows solo muere cmd.exe, el proceso hijo conserva las tuberías
+    abiertas y la lectura se queda colgada."""
+    extra = {"start_new_session": True} if os.name != "nt" else {}
+    proceso = subprocess.Popen(comando, shell=True, cwd=cwd, stdout=subprocess.PIPE, stderr=subprocess.PIPE,
+                               text=True, encoding="utf-8", errors="replace", **extra)
+    try:
+        salida, error = proceso.communicate(timeout=timeout)
+    except subprocess.TimeoutExpired:
+        if os.name == "nt":
+            subprocess.run(["taskkill", "/F", "/T", "/PID", str(proceso.pid)], capture_output=True)
+        else:
+            import signal
+            try:
+                os.killpg(proceso.pid, signal.SIGKILL)
+            except OSError:
+                proceso.kill()
+        try:
+            proceso.communicate(timeout=5)
+        except subprocess.TimeoutExpired:
+            pass
+        raise
+    return proceso.returncode, (salida or "") + (error or "")
+
+
 def _host_publico(url):
     """False si la URL apunta a localhost o a la red local (evita que una web haga leer tus servicios internos)."""
     try:
@@ -334,16 +360,15 @@ class Herramientas:
         if comando and _es_comando_seguro(comando):   # solo pytest/unittest/npm test...: lo mismo que run_command no pregunta
             try:
                 with Temporizador("Ejecutando las pruebas"):
-                    r = subprocess.run(comando, shell=True, cwd=self.raiz, capture_output=True, text=True,
-                                       encoding="utf-8", errors="replace", timeout=TIMEOUT_PRUEBAS_OVERVIEW)
-                salida = (r.stdout + r.stderr).strip()
-                resultado = "OK" if r.returncode == 0 else f"FALLAN (código {r.returncode}):\n" + recortar_cola(salida, 1200)
+                    codigo, salida = ejecutar_con_limite(comando, self.raiz, TIMEOUT_PRUEBAS_OVERVIEW)
+                salida = salida.strip()
+                resultado = "OK" if codigo == 0 else f"FALLAN (código {codigo}):\n" + recortar_cola(salida, 1200)
                 resumen_salida = re.search(r"(Ran \d+ tests?|\d+ passed|test result: ok[^\r\n]*)", salida)
-                if r.returncode == 0 and resumen_salida:
+                if codigo == 0 and resumen_salida:
                     resultado += " · " + resumen_salida.group(1)[:80]
             except subprocess.TimeoutExpired:
                 resultado = f"no terminaron en {TIMEOUT_PRUEBAS_OVERVIEW}s"
-        resumen = resumen_proyecto(self.raiz, archivos, IGNORAR, resultado_pruebas=resultado)
+        resumen = resumen_proyecto(self.raiz, archivos, resultado_pruebas=resultado)
         print(f"  {T['tenue']}  ⎿ Proyecto analizado ({time.perf_counter() - inicio:.1f}s)"
               + (f" · pruebas: {resultado.splitlines()[0]}" if resultado else "") + FIN)
         return resumen

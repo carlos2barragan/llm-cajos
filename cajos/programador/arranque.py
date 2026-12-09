@@ -21,12 +21,13 @@ PREFERIDOS = ("cajos-coder", "qwen3-coder", "qwen2.5-coder", "qwen3.5:9b", "qwen
 
 
 def elegir_instalado(instalados):
-    """El mejor modelo que ya tienes instalado según PREFERIDOS; si ninguno coincide, el primero de la lista; si no hay, None."""
+    """El mejor modelo que ya tienes instalado según PREFERIDOS, o None si ninguno es de una familia conocida
+    (no se adivina: un modelo cualquiera, quizá enorme o de otro tipo, no debe arrancar solo)."""
     for pref in PREFERIDOS:
         for m in instalados:
             if m.lower().startswith(pref):
                 return m
-    return next((m for m in instalados if "embed" not in m.lower()), None)
+    return None
 
 
 def _es_ollama(prov):
@@ -160,9 +161,9 @@ def asegurar_local(enr):
     if prov.modelo and estado["modelos"] and not _coincide_modelo(prov.modelo, estado["modelos"]):
         alternativo = None if getattr(enr, "modelo_explicito", False) else elegir_instalado(estado["modelos"])
         if alternativo:
-            print(f"  {T['aviso']}{prov.modelo} no está descargado: uso {alternativo}, que ya tienes instalado.{FIN}")
+            # No se guarda al arrancar: tu elección de modelo no se sobrescribe sola. Para fijar otro, usa /modelo.
+            print(f"  {T['aviso']}{prov.modelo} no está descargado: esta sesión uso {alternativo} (fíjalo con /modelo).{FIN}")
             prov.cfg["modelo"] = alternativo
-            enr.guardar()
             return
         if _es_ollama(prov) and shutil.which("ollama"):
             r = elegir_opcion(f"El modelo {prov.modelo} no está descargado.", [

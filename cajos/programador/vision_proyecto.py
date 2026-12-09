@@ -1,6 +1,7 @@
 # project_overview: una sola llamada que le da al modelo la foto completa de un proyecto (stack, cómo se prueba,
 # estado de git, tamaño, archivos grandes, errores de sintaxis y deudas), para que empiece a trabajar con criterio
-# en vez de adivinar. Solo lee metadatos: nunca abre archivos sensibles ni modifica nada.
+# en vez de adivinar. Lee el código fuente del proyecto (nunca el contenido de archivos sensibles: de esos solo mira el
+# nombre) y consulta git; no modifica nada. Ejecutar las pruebas lo hace Herramientas.project_overview, no este módulo.
 import ast
 import json
 import re
@@ -115,7 +116,26 @@ def _hallazgos_python(texto_por_archivo, raiz):
     return sorted(encontrados, key=lambda x: -x[0])
 
 
-def resumen_proyecto(raiz, archivos, ignorar, max_chars=5500, resultado_pruebas=None):
+def _sensibles_expuestos(raiz, sensibles):
+    """Separa los archivos sensibles que git ya versionó (están en el historial) de los que git NO ignora (se subirían
+    con el próximo `git add`). Devuelve (versionados, sin_ignorar), o None si no es un repositorio git."""
+    if not (raiz / ".git").exists():
+        return None
+    versionados, sin_ignorar = [], []
+    for rel in sensibles:
+        if _git(raiz, "ls-files", "--", rel):
+            versionados.append(rel)
+            continue
+        try:
+            r = subprocess.run(["git", "check-ignore", "-q", "--", rel], cwd=raiz, capture_output=True, timeout=15)
+        except (OSError, subprocess.SubprocessError):
+            continue
+        if r.returncode == 1:   # 0 = ignorado, 1 = no ignorado, 128 = error
+            sin_ignorar.append(rel)
+    return versionados, sin_ignorar
+
+
+def resumen_proyecto(raiz, archivos, max_chars=5500, resultado_pruebas=None):
     """`archivos`: iterable de Path del proyecto (ya sin carpetas ignoradas). Devuelve texto listo para el modelo."""
     raiz = Path(raiz)
     archivos = sorted(archivos)[:MAX_ARCHIVOS_ANALIZADOS * 4]
@@ -190,10 +210,19 @@ def resumen_proyecto(raiz, archivos, ignorar, max_chars=5500, resultado_pruebas=
                  if re.match(r"^(\.env(\..+)?|id_(rsa|ed25519)|.+\.(pem|key|pfx)|credentials(\.json)?)$", f.name)
                  and not re.search(r"\.(example|sample|template)$", f.name)]
     if sensibles:
-        ignorado = (raiz / ".gitignore").exists() and any(
-            re.search(r"(^|/)\.env", l) for l in (raiz / ".gitignore").read_text(encoding="utf-8", errors="ignore").splitlines())
-        secciones.append("⚠ ARCHIVOS SENSIBLES: " + ", ".join(sensibles[:5]) +
-                         ("" if ignorado else "  (¡no veo que .gitignore los excluya!)"))
+        linea = "⚠ ARCHIVOS SENSIBLES: " + ", ".join(sensibles[:5])
+        expuestos = _sensibles_expuestos(raiz, sensibles[:20])
+        if expuestos is None:
+            linea += "  (no es un repo git: no se puede comprobar si se subirían)"
+        else:
+            versionados, sin_ignorar = expuestos
+            if versionados:
+                linea += "\n  ¡YA ESTÁN EN GIT (en el historial)!: " + ", ".join(versionados[:5])
+            if sin_ignorar:
+                linea += "\n  git NO los ignora (se subirían con el próximo add): " + ", ".join(sin_ignorar[:5])
+            if not versionados and not sin_ignorar:
+                linea += "  (git los ignora: bien)"
+        secciones.append(linea)
 
     texto = "\n".join(secciones)
     return texto if len(texto) <= max_chars else texto[:max_chars] + "\n… (resumen recortado)"

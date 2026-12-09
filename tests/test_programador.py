@@ -271,8 +271,60 @@ class TestRevisionDeProyecto(unittest.TestCase):
 
     def test_elegir_modelo_instalado(self):
         self.assertEqual(elegir_instalado(["qwen3.5:4b", "cajos-coder:latest", "qwen3.5:9b"]), "cajos-coder:latest")
-        self.assertEqual(elegir_instalado(["llama3:8b", "nomic-embed-text"]), "llama3:8b")
+        self.assertIsNone(elegir_instalado(["llama3:8b", "nomic-embed-text"]))   # familia desconocida: no se adivina
         self.assertIsNone(elegir_instalado([]))
+
+    def test_el_limite_de_tiempo_mata_el_arbol_de_procesos_sin_colgarse(self):
+        import sys
+        import time
+        from cajos.programador.herramientas import ejecutar_con_limite
+        import subprocess
+        inicio = time.time()
+        with tempfile.TemporaryDirectory() as tmp:
+            with self.assertRaises(subprocess.TimeoutExpired):
+                ejecutar_con_limite(f'"{sys.executable}" -c "import time; time.sleep(60)"', tmp, 1)
+        self.assertLess(time.time() - inicio, 15)
+
+    def test_project_overview_con_pruebas_que_se_cuelgan_no_se_bloquea(self):
+        from unittest import mock
+        with tempfile.TemporaryDirectory() as tmp:
+            raiz = Path(tmp)
+            (raiz / "tests").mkdir()
+            (raiz / "tests" / "test_lenta.py").write_text(
+                "import time, unittest\nclass T(unittest.TestCase):\n    def test_a(self):\n        time.sleep(60)\n",
+                encoding="utf-8")
+            with mock.patch("cajos.programador.herramientas.TIMEOUT_PRUEBAS_OVERVIEW", 2), silencio():
+                r = Herramientas(raiz).project_overview()
+        self.assertIn("no terminaron en 2s", r)
+
+    def test_archivos_sensibles_se_comprueban_con_git_no_solo_con_env(self):
+        import subprocess
+        with tempfile.TemporaryDirectory() as tmp:
+            raiz = Path(tmp)
+            subprocess.run(["git", "init", "-q"], cwd=raiz, check=True)
+            (raiz / ".env").write_text("A=1\n", encoding="utf-8")            # sin ignorar
+            (raiz / "server.key").write_text("k\n", encoding="utf-8")        # ignorado por un patrón que NO es .env
+            (raiz / "credentials.json").write_text("{}\n", encoding="utf-8")  # ya versionado
+            (raiz / ".gitignore").write_text("*.key\n", encoding="utf-8")
+            subprocess.run(["git", "add", "-f", "credentials.json"], cwd=raiz, check=True)
+            with silencio():
+                r = Herramientas(raiz).project_overview()
+        self.assertIn("YA ESTÁN EN GIT (en el historial)!: credentials.json", r)
+        self.assertIn("git NO los ignora (se subirían con el próximo add): .env", r)
+        self.assertNotIn("server.key,", r.split("git NO los ignora")[1].split("\n")[0] + ",")   # el .key sí está protegido
+
+    def test_una_respuesta_retenida_no_se_pierde_al_interrumpir(self):
+        def generar(mensajes):
+            yield "Resumen parcial de la revisión"
+            raise KeyboardInterrupt
+
+        with tempfile.TemporaryDirectory() as tmp:
+            agente = Agente(generar, Herramientas(tmp))
+            salida = StringIO()
+            with redirect_stdout(salida):
+                agente.turno("revisa el proyecto")
+        self.assertIn("Resumen parcial de la revisión", sin_ansi(salida.getvalue()))
+        self.assertIn("(interrumpido)", salida.getvalue())
 
     def test_no_opina_sin_inspeccionar_y_luego_contesta(self):
         with tempfile.TemporaryDirectory() as tmp:
