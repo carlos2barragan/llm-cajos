@@ -1,9 +1,11 @@
 # interfaz.py: todo lo visual de cajos programador (colores ANSI, banners, selectores, reloj).
 # No contiene lógica del agente: solo dibuja en la terminal y lee teclas.
+import json
 import os
 import sys
 import threading
 import time
+from pathlib import Path
 
 os.system("")   # activa los colores ANSI en la consola de Windows
 NEGRITA, FIN = "\033[1m", "\033[0m"
@@ -57,6 +59,33 @@ T = TEMAS["oscuro"].copy()
 def aplicar_tema(clave):
     T.clear()
     T.update(TEMAS.get(clave, TEMAS["oscuro"]))
+
+
+# Preferencias que se recuerdan entre sesiones para que `cajos` arranque sin hacer preguntas repetidas.
+ARCHIVO_UI = Path.home() / ".cajos_ui.json"
+
+
+def leer_ui():
+    try:
+        datos = json.loads(ARCHIVO_UI.read_text(encoding="utf-8"))
+        return datos if isinstance(datos, dict) else {}
+    except (OSError, ValueError):
+        return {}
+
+
+def guardar_ui(**cambios):
+    datos = leer_ui()
+    datos.update(cambios)
+    try:
+        ARCHIVO_UI.write_text(json.dumps(datos, indent=2, ensure_ascii=False), encoding="utf-8")
+    except OSError:
+        pass   # sin permisos de escritura: se volverá a preguntar, pero no es un error
+
+
+def recordar_tema(clave):
+    """Aplica el tema y lo guarda para las próximas sesiones."""
+    aplicar_tema(clave)
+    guardar_ui(tema=clave)
 
 
 # ---------------------------------------------------------------- arte pixel-art: CAJOS + Sapito en el pantano
@@ -175,7 +204,14 @@ def elegir_opcion(pregunta, opciones, atajos=False):
 
 
 def confirmar_pantano_y_tema(raiz):
-    """Muestra el sapito en el pantano, pregunta si el proyecto es de confiar y deja elegir tema."""
+    """Aplica el tema guardado (oscuro la primera vez; se cambia con /tema) y pregunta si el proyecto es de confiar
+    solo la primera vez que entras en una carpeta: después la recuerda y `cajos` arranca sin preguntas."""
+    ui = leer_ui()
+    aplicar_tema(ui.get("tema") or "oscuro")
+    clave_carpeta = str(Path(raiz).resolve()).lower()
+    confiables = [str(c).lower() for c in ui.get("confiables", [])]
+    if clave_carpeta in confiables:
+        return
     mostrar_sapito_pantano()
     print(f"  {T['tenue']}Carpeta:{FIN} {T['texto']}{NEGRITA}{raiz}{FIN}\n")
 
@@ -190,16 +226,8 @@ def confirmar_pantano_y_tema(raiz):
         print(f"  {T['aviso']}Operación cancelada. El sapito volvió al pantano sin tocar nada.{FIN}")
         sys.exit(0)
 
-    eleccion_tema = elegir_opcion(
-        "Elige el tema visual para el código y la terminal:",
-        [
-            "Modo Oscuro  · Cian y verde suave (recomendado para fondo negro)",
-            "Modo Claro   · Azul marino y alto contraste (para fondo blanco)",
-            "Modo Violeta · Lavanda y orquídea neón",
-        ],
-    )
-    claves = ["oscuro", "claro", "violeta"]
-    aplicar_tema(claves[eleccion_tema])
+    guardar_ui(confiables=sorted(set(confiables) | {clave_carpeta}))
+    print(f"  {T['tenue']}Carpeta recordada: no volveré a preguntar aquí. Cambia el tema cuando quieras con /tema.{FIN}")
 
 
 # ---------------------------------------------------------------- indicador visual en vivo

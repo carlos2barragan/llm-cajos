@@ -31,6 +31,7 @@ llm-cajos/
 │   │   ├── arranque.py            Deja listos los proveedores al iniciar
 │   │   ├── interfaz.py            Colores, banners, selectores y reloj de la terminal
 │   │   ├── registro.py            Consumo de tokens y lista de modelos
+│   │   ├── vision_proyecto.py     project_overview: foto del proyecto, pruebas y hallazgos
 │   │   ├── modelo_hf.py           Carga de modelos de Hugging Face y control del servidor
 │   │   └── servidor.py            Servidor local con el modelo cargado en la GPU
 │   ├── chat/                    Chat con el LoRA de cajos
@@ -112,14 +113,16 @@ ejecuta comandos, siempre pidiéndote permiso para lo que cambia algo.
 
 ```powershell
 cd C:\ruta\de\tu\proyecto
-C:\Users\bcarl\llm-cajos\cajos-code.bat          # o con llm-cajos en el PATH: cajos-code
+cajos                                             # con llm-cajos en el PATH (también: cajos-code)
 cajos-code C:\otro\proyecto                       # otro proyecto
 cajos-code --modelo cajos                         # tu LoRA en vez del modelo de código
 python -m cajos.programador                       # equivalente, desde la raíz del repo
 python -m unittest discover -s tests -t .         # tests, sin GPU
 ```
 
-- Herramientas del modelo: `read_file`, `list_dir`, `search`, `edit_file`, `write_file`, `run_command`, `git_sync`...
+- Arranca solo: escribe `cajos` y listo. Solo pregunta si confías en una carpeta la **primera** vez que entras en ella (la recuerda); el tema se cambia con `/tema` y se guarda. Si el modelo configurado no está descargado, usa el mejor que ya tengas en Ollama.
+- Herramientas del modelo: `project_overview`, `read_file`, `list_dir`, `repo_map`, `search`, `edit_file`, `write_file`, `run_command`, `git_sync`...
+- **«revisa el proyecto»**: llama a `project_overview` (stack, git, archivos grandes, errores de sintaxis, **ejecuta las pruebas** y detecta problemas con `archivo:línea`: `except` silenciados, `shell=True`, argumentos mutables, rutas fijas...), lee solo los tramos que importan y entrega un informe priorizado (Crítico / Importante / Menor) con plan de acción. No edita nada hasta que le dices qué aplicar. «mejora el proyecto» sigue el mismo diagnóstico y luego aplica los cambios de más impacto, verificando con las pruebas.
 - Permisos: `s` (sí), `n` (no) o `t` (sí a todo durante la sesión). No puede salir de la carpeta del proyecto.
 - Comandos: `/ayuda`, `/modelo`, `/modo`, `/nube`, `/consumo`, `/tema`, `/nuevo`, `/recordar`, `/estado`, `/apagar`, `/salir`. `Ctrl+C` corta una respuesta.
 - Si el proyecto tiene un `CAJOS.md`, sus instrucciones se añaden al prompt (como `CLAUDE.md`).

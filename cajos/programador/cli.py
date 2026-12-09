@@ -14,7 +14,7 @@ from .agente import MAX_TOKENS_RESPUESTA, Agente  # noqa: E402
 from .arranque import _es_ollama, configurar_nube, descripcion_activa, elegir_modelo, preparar_enrutador  # noqa: E402
 from .herramientas import ESQUEMAS, Herramientas  # noqa: E402
 from .interfaz import (  # noqa: E402
-    FIN, NEGRITA, T, aplicar_tema, confirmar_pantano_y_tema, elegir_opcion,
+    FIN, NEGRITA, T, confirmar_pantano_y_tema, elegir_opcion, recordar_tema,
     Temporizador, leer_entrada_claude, mostrar_banner_carga, mostrar_cabecera_compacta,
 )
 from .modelo_hf import MODELO_POR_DEFECTO, cargar_modelo  # noqa: E402
@@ -187,7 +187,7 @@ def main():
                 "Modo Claro",
                 "Modo Violeta",
             ])
-            aplicar_tema(["oscuro", "claro", "violeta"][eleccion])
+            recordar_tema(["oscuro", "claro", "violeta"][eleccion])
             mostrar_cabecera_compacta(modelo_str, raiz)
             continue
         if texto == "/nuevo":

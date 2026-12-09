@@ -16,6 +16,19 @@ def _coincide_modelo(modelo, instalados):
                for m in instalados)
 
 
+# Modelos de Ollama por orden de preferencia para programar (el primero que tengas instalado).
+PREFERIDOS = ("cajos-coder", "qwen3-coder", "qwen2.5-coder", "qwen3.5:9b", "qwen3.5:4b", "qwen3")
+
+
+def elegir_instalado(instalados):
+    """El mejor modelo que ya tienes instalado según PREFERIDOS; si ninguno coincide, el primero de la lista; si no hay, None."""
+    for pref in PREFERIDOS:
+        for m in instalados:
+            if m.lower().startswith(pref):
+                return m
+    return next((m for m in instalados if "embed" not in m.lower()), None)
+
+
 def _es_ollama(prov):
     return "11434" in prov.url
 
@@ -145,6 +158,12 @@ def asegurar_local(enr):
         sys.exit(1)
 
     if prov.modelo and estado["modelos"] and not _coincide_modelo(prov.modelo, estado["modelos"]):
+        alternativo = None if getattr(enr, "modelo_explicito", False) else elegir_instalado(estado["modelos"])
+        if alternativo:
+            print(f"  {T['aviso']}{prov.modelo} no está descargado: uso {alternativo}, que ya tienes instalado.{FIN}")
+            prov.cfg["modelo"] = alternativo
+            enr.guardar()
+            return
         if _es_ollama(prov) and shutil.which("ollama"):
             r = elegir_opcion(f"El modelo {prov.modelo} no está descargado.", [
                 f"Descargarlo ahora (ollama pull {prov.modelo})", "Elegir uno de los que ya tengo", "Salir"])
@@ -194,6 +213,7 @@ def preparar_enrutador(a):
         else:
             cfg["proveedores"][cfg["local"]]["modelo"] = a.modelo
     enr = Enrutador(cfg)
+    enr.modelo_explicito = bool(a.modelo)   # si pides un modelo concreto y falta, se te ofrece descargarlo
     if enr.modo in ("local", "auto"):
         asegurar_local(enr)
     if enr.modo in ("nube", "auto"):

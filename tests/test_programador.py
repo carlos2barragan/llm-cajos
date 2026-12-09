@@ -8,7 +8,10 @@ from contextlib import redirect_stdout
 from io import StringIO
 from pathlib import Path
 
-from cajos.programador.agente import Agente, ImpresorEnVivo
+from cajos.programador.agente import (
+    CIERRE_REVISION, MAX_INSPECCION_REVISION, MIN_INSPECCION, Agente, ImpresorEnVivo, enriquecer_orden,
+)
+from cajos.programador.arranque import elegir_instalado
 from cajos.programador.herramientas import Herramientas, OperacionCancelada, extraer_llamadas
 
 
@@ -163,6 +166,172 @@ class TestAgente(unittest.TestCase):
         self.assertEqual(vistos[1][-1]["role"], "tool")
         self.assertIn("print('hola')", vistos[1][-1]["content"])
         self.assertIn("app.py", agente.mensajes[0]["content"])   # el listado va en el prompt de sistema
+
+
+class TestArranqueSinPreguntas(unittest.TestCase):
+    """`cajos` solo pregunta si confías en una carpeta NUEVA; el resto se recuerda."""
+
+    def setUp(self):
+        from unittest import mock
+        self.tmp = tempfile.TemporaryDirectory()
+        self.ui = Path(self.tmp.name, "ui.json")
+        self.proyecto = Path(self.tmp.name, "proyecto")
+        self.proyecto.mkdir()
+        self.preguntas = []
+        self.parches = [
+            mock.patch("cajos.programador.interfaz.ARCHIVO_UI", self.ui),
+            mock.patch("cajos.programador.interfaz.mostrar_sapito_pantano", lambda: None),
+            mock.patch("cajos.programador.interfaz.elegir_opcion",
+                       lambda pregunta, opciones: self.preguntas.append(pregunta) or 0),
+        ]
+        for p in self.parches:
+            p.start()
+
+    def tearDown(self):
+        for p in self.parches:
+            p.stop()
+        self.tmp.cleanup()
+
+    def test_carpeta_nueva_pregunta_una_vez_y_luego_la_recuerda(self):
+        from cajos.programador.interfaz import confirmar_pantano_y_tema
+        with silencio():
+            confirmar_pantano_y_tema(self.proyecto)
+            confirmar_pantano_y_tema(self.proyecto)
+        self.assertEqual(self.preguntas, ["¿Es este un proyecto de confiar?"])   # una sola pregunta, y ninguna de tema
+
+    def test_el_tema_guardado_se_aplica_sin_preguntar(self):
+        from cajos.programador.interfaz import T, TEMAS, confirmar_pantano_y_tema, recordar_tema
+        with silencio():
+            recordar_tema("violeta")
+            T.clear()
+            T.update(TEMAS["oscuro"])
+            confirmar_pantano_y_tema(self.proyecto)
+        self.assertEqual(T["primario"], TEMAS["violeta"]["primario"])
+        recordar_tema("oscuro")
+
+
+class TestRevisionDeProyecto(unittest.TestCase):
+    def test_project_overview_describe_el_proyecto(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            raiz = Path(tmp)
+            (raiz / "app.py").write_text("def a():\n    return 1  # TODO: simplificar\n", encoding="utf-8")
+            (raiz / "roto.py").write_text("def f(:\n", encoding="utf-8")
+            (raiz / "tests").mkdir()
+            (raiz / "tests" / "test_app.py").write_text("import unittest\n", encoding="utf-8")
+            (raiz / ".env").write_text("CLAVE=1\n", encoding="utf-8")
+            with silencio():
+                r = Herramientas(raiz).project_overview()
+        self.assertIn("Python (3 archivos)", r)
+        self.assertIn("python -m unittest discover -s tests", r)
+        self.assertIn("roto.py:1", r)                      # error de sintaxis localizado
+        self.assertIn("app.py:2 TODO", r)                  # deuda anotada con su línea
+        self.assertIn("ARCHIVOS SENSIBLES: .env", r)       # solo el nombre, nunca el contenido
+        self.assertNotIn("CLAVE=1", r)
+
+    def test_project_overview_ejecuta_las_pruebas_y_encuentra_problemas(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            raiz = Path(tmp)
+            (raiz / "tests").mkdir()
+            (raiz / "tests" / "test_ok.py").write_text(
+                "import unittest\nclass T(unittest.TestCase):\n    def test_a(self):\n        self.assertTrue(True)\n",
+                encoding="utf-8")
+            (raiz / "mala.py").write_text(
+                "import subprocess\n"
+                "def f(x, lista=[]):\n"
+                "    try:\n        subprocess.run(x, shell=True)\n    except:\n        pass\n"
+                "RUTA = 'C:\\\\Users\\\\yo\\\\datos'\n", encoding="utf-8")
+            with silencio():
+                r = Herramientas(raiz).project_overview()
+        self.assertIn("RESULTADO DE LAS PRUEBAS: OK · Ran 1 test", r)
+        self.assertIn("mala.py:4 subprocess con shell=True", r)
+        self.assertIn("mala.py:5 'except:' sin tipo", r)
+        self.assertIn("mala.py:2 f(): argumento por defecto mutable", r)
+        self.assertIn("mala.py:7 ruta absoluta fija", r)
+
+    def test_project_overview_no_ejecuta_comandos_que_no_son_de_pruebas(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            raiz = Path(tmp)
+            (raiz / ".cajos.json").write_text('{"verificar": "echo hola > marca.txt"}', encoding="utf-8")
+            with silencio():
+                r = Herramientas(raiz).project_overview()
+            self.assertNotIn("RESULTADO DE LAS PRUEBAS", r)
+            self.assertFalse((raiz / "marca.txt").exists())
+
+    def test_revisar_el_proyecto_pide_inspeccion_real(self):
+        orden = enriquecer_orden("revisa el proyecto")
+        self.assertIn("project_overview", orden)
+        self.assertIn("No edites nada", orden)
+        self.assertNotIn("máximo de 5 puntos", orden)
+        self.assertIn("project_overview", enriquecer_orden("Analiza todo el código por favor"))
+        self.assertIn("MEJORA", enriquecer_orden("mejora el proyecto"))
+
+    def test_revisar_un_archivo_no_activa_la_guia_de_proyecto(self):
+        self.assertNotIn("project_overview", enriquecer_orden("revisa app.py"))
+        self.assertEqual(enriquecer_orden("hola"), "hola")
+
+    def test_elegir_modelo_instalado(self):
+        self.assertEqual(elegir_instalado(["qwen3.5:4b", "cajos-coder:latest", "qwen3.5:9b"]), "cajos-coder:latest")
+        self.assertEqual(elegir_instalado(["llama3:8b", "nomic-embed-text"]), "llama3:8b")
+        self.assertIsNone(elegir_instalado([]))
+
+    def test_no_opina_sin_inspeccionar_y_luego_contesta(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            lecturas = []
+            for i in range(MIN_INSPECCION):   # archivos distintos: repetir la misma llamada lo corta el agente
+                Path(tmp, f"m{i}.py").write_text("print('hola')\n", encoding="utf-8")
+                lecturas.append(['<tool_call>{"name": "read_file", "arguments": {"path": "m%d.py"}}</tool_call>' % i])
+            guion = iter([["Todo bien, es un proyecto en Python."]] + lecturas
+                         + [["Hallazgo importante: app.py:1 no tiene pruebas."]])
+            vistos = []
+
+            def generar(mensajes):
+                vistos.append(list(mensajes))
+                return next(guion)
+
+            agente = Agente(generar, Herramientas(tmp))
+            with silencio():
+                respuesta = agente.turno("revisa el proyecto")
+        self.assertEqual(respuesta, "Hallazgo importante: app.py:1 no tiene pruebas.")
+        self.assertIn("Todavía no has inspeccionado", vistos[1][-1]["content"])   # primera opinión rechazada
+
+    def test_la_revision_se_cierra_antes_de_agotar_el_contexto(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            lecturas = []
+            for i in range(MAX_INSPECCION_REVISION):
+                Path(tmp, f"m{i}.py").write_text("print('hola')\n", encoding="utf-8")
+                lecturas.append(['<tool_call>{"name": "read_file", "arguments": {"path": "m%d.py"}}</tool_call>' % i])
+            guion = iter(lecturas + [["Informe final."]])
+            vistos = []
+
+            def generar(mensajes):
+                vistos.append(list(mensajes))
+                return next(guion)
+
+            agente = Agente(generar, Herramientas(tmp))
+            with silencio():
+                respuesta = agente.turno("revisa el proyecto")
+        self.assertEqual(respuesta, "Informe final.")
+        self.assertEqual(vistos[-1][-1]["content"], CIERRE_REVISION)   # se le ordena escribir el informe ya
+
+    def test_la_compactacion_respeta_el_resumen_del_proyecto(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            agente = Agente(lambda m: iter([""]), Herramientas(tmp), limite_contexto=2000)
+            resumen = "PROYECTO: demo\n" + "dato importante. " * 200
+            agente.mensajes.append({"role": "tool", "tool_call_id": "1", "content": resumen})
+            agente.mensajes.append({"role": "tool", "tool_call_id": "2", "content": "x" * 3000})
+            for _ in range(10):
+                agente.mensajes.append({"role": "assistant", "content": "ok"})
+            agente._compactar_memoria()
+        self.assertEqual(agente.mensajes[1]["content"], resumen)
+        self.assertIn("compactado", agente.mensajes[2]["content"])
+
+    def test_respuesta_vacia_se_reintenta(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            guion = iter([[""], ["Aquí está el resultado."]])
+            agente = Agente(lambda m: next(guion), Herramientas(tmp))
+            with silencio():
+                respuesta = agente.turno("¿qué hay en esta carpeta?")
+        self.assertEqual(respuesta, "Aquí está el resultado.")
 
 
 if __name__ == "__main__":

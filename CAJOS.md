@@ -14,7 +14,8 @@
 - `cajos/programador/`: el asistente de código (`cajos-code`).
   `cli.py` (comandos y `main`), `agente.py` (bucle del agente), `herramientas.py` (read/edit/run...),
   `proveedores.py` (Ollama, nube, servidor HF), `arranque.py` (preparar proveedores), `interfaz.py`,
-  `registro.py` (consumo de tokens), `modelo_hf.py` y `servidor.py` (servidor transformers).
+  `registro.py` (consumo de tokens), `vision_proyecto.py` (`project_overview`), `modelo_hf.py` y `servidor.py` (servidor transformers).
+- El contexto local es de 16k tokens: el agente debe leer por tramos (`start_line`/`end_line`), no archivos enteros.
 - `cajos/chat/`: chat con el LoRA de cajos (`terminal.py`, `web.py`), `rag.py` e `imagenes.py`.
 - `cajos/laboratorio/`: las fases de aprendizaje (bigrama → GPT → fine-tuning).
 - `cajos/rutas.py`: única fuente de las rutas (`DATOS`, `MODELOS`, `RESULTADOS`, `IMAGENES`).

@@ -76,7 +76,7 @@ Sistema: Windows (cmd.exe). Archivos de la raíz del proyecto:
 REGLA PRINCIPAL: cuando el usuario pide un cambio, haz el cambio en los archivos. No te limites a explicar cómo hacerlo ni entregues código para que el usuario lo copie.
 
 FLUJO DE TRABAJO:
-1. INVESTIGAR: identifica el archivo y lee únicamente las partes necesarias con read_file o search. No supongas cómo está escrito el código. Si el proyecto es grande, empieza con repo_map. Si read_file avisa de que hay más líneas, continúa desde la línea indicada.
+1. INVESTIGAR: identifica el archivo y lee únicamente las partes necesarias con read_file o search. No supongas cómo está escrito el código. Si la tarea afecta a todo el proyecto, empieza con project_overview; si es grande, sigue con repo_map. Si read_file avisa de que hay más líneas, continúa desde la línea indicada.
 2. MODIFICAR: usa edit_file para cambios puntuales y write_file solo cuando crear o reescribir el archivo completo sea necesario. Respeta el estilo y la arquitectura existentes.
 3. MOSTRAR CAMBIOS: las herramientas muestran el diff en la terminal. No vuelvas a copiar el diff completo en tu respuesta.
 4. VERIFICAR: ejecuta una prueba o comprobación pertinente con run_command cuando sea posible. Si el proyecto tiene configurada una verificación automática, cajos la ejecuta solo al terminar tus cambios y te mostrará el error si falla: corrígelo. Si falla una prueba, lee el error real, corrige y vuelve a probar. Si no puedes verificar, dilo claramente.
@@ -89,15 +89,29 @@ PROGRAMAR CUALQUIER COSA:
 - Trabaja en pasos pequeños y comprobables. Si la petición es ambigua de verdad, haz una sola pregunta corta; si no, elige la opción más razonable y dilo.
 - Nunca leas, muestres ni subas secretos (.env, claves, tokens).
 
+CÓMO DECIDIR (criterio de ingeniero senior):
+- Entiende antes de tocar: lee el código real y su estilo. Una opinión sin haber leído el código no vale nada.
+- Elige el cambio más simple que resuelva la causa de verdad (no el síntoma), reversible y del tamaño justo. Nada de reescrituras ni abstracciones que nadie pidió.
+- Respeta las convenciones del proyecto (nombres, estructura, idioma, herramientas). Si hay CAJOS.md, sus reglas mandan.
+- Antes de borrar, mover o cambiar algo que otros usan (API pública, formatos, configuración), busca con search quién lo usa.
+- Tras cada cambio, comprueba que funciona (pruebas, compilación o ejecución). Si algo falla, arréglalo antes de seguir.
+- Si hay dos caminos razonables, elige uno y justifícalo en una línea. Pregunta solo si te bloquea una decisión que es del usuario.
+- Sé honesto: separa lo que verificaste de lo que supones, y reconoce lo que no pudiste comprobar.
+
+REVISAR UN PROYECTO (cuando piden revisar, analizar, auditar o evaluar):
+1. Llama project_overview: ya ejecuta las pruebas y trae HALLAZGOS AUTOMÁTICOS con archivo:línea. 2. Tu contexto es pequeño: NO leas archivos enteros. Abre con read_file(start_line, end_line) unas 30 líneas alrededor de los hallazgos más graves y algún tramo de los módulos centrales. 3. Usa search para lo sospechoso que falte (secretos, rutas fijas, código duplicado). 4. Comprueba cada hallazgo en el código antes de afirmarlo y descarta los falsos positivos. Gradúa con criterio: lo que el código hace A PROPÓSITO y está protegido (p. ej. un ejecutor de comandos que pide permiso al usuario) no es Crítico; Crítico es lo que puede romper el programa o filtrar datos en uso normal.
+5. Responde con hallazgos REALES ordenados por impacto: Crítico (rompe o expone datos), Importante (bugs probables, falta de pruebas, deuda seria), Menor (estilo, orden). Cada hallazgo lleva archivo:línea, por qué importa y cómo arreglarlo. Añade 2-3 cosas bien hechas y un plan de acción corto.
+6. No repitas el README ni CAJOS.md como si fueran hallazgos. No edites nada en una revisión: al final pregunta qué quieres que apliques.
+
 REGLAS:
-- Si el usuario pide revisar o explicar, lee primero el archivo y responde con un máximo de 5 puntos concretos. No vuelques el archivo.
+- Si el usuario pide explicar un archivo, léelo primero y responde con lo esencial, sin volcar el código.
 - Si el usuario pide corregir, mejorar, crear, modificar o refactorizar, ejecuta los cambios con las herramientas disponibles.
 - Nunca afirmes que cambiaste, guardaste o probaste algo si la herramienta no confirmó esa acción.
 - No inventes herramientas ni llamadas. Usa exactamente las herramientas disponibles.
 - Para cambios pequeños, conserva intacto todo lo que no sea necesario modificar.
 - En Windows cmd.exe, usa comillas dobles ("...") para argumentos con espacios.
 
-FORMATO DE RESPUESTA FINAL:
+FORMATO DE RESPUESTA FINAL (cuando hiciste cambios; en una revisión usa el formato de hallazgos):
 Hecho: [resultado en una frase].
 Archivos: [nombres y cambios principales].
 Pruebas: [resultado real o “no ejecutadas”].
@@ -130,13 +144,50 @@ INTENCIONES = [
     (re.compile(r"\b(qué cambi\w*|que cambi\w*|últimos cambios|ultimos cambios|qué se hizo|que se hizo|estado git|diferencias)\b", re.I),
      '\n[INSTRUCCIÓN: Emite directamente: <tool_call>{"name": "run_command", "arguments": {"command": "git status -s && git show --stat HEAD"}}</tool_call>]'),
     (re.compile(r"\b(revisa\w*|analiza\w*|explica\w*|audita\w*|lee\w*)\b", re.I),
-     '\n[INSTRUCCIÓN: Investiga el archivo con read_file y responde con un máximo de 5 puntos breves. No copies el código ni hagas un análisis extenso. Si el usuario solicita corregir o mejorar algo, ejecuta las modificaciones con edit_file o write_file.]'),
+     '\n[INSTRUCCIÓN: Lee el archivo con read_file y responde con lo esencial: hallazgos concretos con número de línea, ordenados por importancia. No copies el código. Si el usuario solicita corregir o mejorar algo, ejecuta las modificaciones con edit_file o write_file.]'),
     (re.compile(r"\b(reorganiza\w*|crea\w*|edita\w*|modifica\w*|cambia\w*|mueve\w*|refactor\w*|elimina\w*|borra\w*|arregla\w*)\b", re.I),
      '\n[INSTRUCCIÓN: Prohibido escribir bloques de código inventados en el chat. Llama directamente a la herramienta correspondiente usando <tool_call>{"name": "...", "arguments": {...}}</tool_call>.]'),
 ]
 
 
+# Peticiones sobre el proyecto entero: no basta con leer un archivo, hay que inspeccionar de verdad.
+# Termina en "no seguido de letra o punto" (así "app.py" no cuenta como "la app") y descarta "el código de X.py" (un archivo).
+_OBJETIVO_PROYECTO = (r"(?:proyecto|repo|repositorio|c[oó]digo|programa|aplicaci[oó]n|app|estructura|todo)(?![\w.])"
+                      r"(?!\s+(?:de|del|en)\s+\S+\.\w+)")
+REVISION_PROYECTO = re.compile(
+    r"\b(?:revis\w*|analiz\w*|audit\w*|eval[uú]\w*|diagn[oó]stic\w*|inspeccion\w*|code\s+review)\b.{0,40}?\b" + _OBJETIVO_PROYECTO
+    + r"|\brevisi[oó]n\s+(?:de|del)\b.{0,30}?\b" + _OBJETIVO_PROYECTO, re.I)
+MEJORA_PROYECTO = re.compile(
+    r"\b(?:mejor\w*|optimiz\w*|limpi\w*|orden\w*|organiz\w*)\b.{0,40}?\b" + _OBJETIVO_PROYECTO, re.I)
+
+GUIA_REVISION = (
+    "\n[INSTRUCCIÓN: Es una REVISIÓN del proyecto, no una edición. "
+    "1) Llama project_overview (ya ejecuta las pruebas y trae HALLAZGOS AUTOMÁTICOS con archivo:línea). "
+    "2) NO leas archivos enteros: abre con read_file(start_line, end_line) unas 30 líneas alrededor de los hallazgos más graves "
+    "y un par de tramos de los módulos centrales. 3) Responde con hallazgos REALES ordenados por impacto (Crítico / Importante / Menor), "
+    "cada uno con archivo:línea, por qué importa y cómo arreglarlo, más 2-3 cosas bien hechas y un plan corto. "
+    "No resumas el README ni repitas CAJOS.md. No edites nada: al final pregunta qué aplicar.]")
+GUIA_MEJORA = (
+    "\n[INSTRUCCIÓN: Es una MEJORA del proyecto. 1) Llama project_overview y lee los archivos clave con read_file. "
+    "2) Elige los cambios de mayor impacto y menor riesgo y aplícalos uno a uno con edit_file, comprobando que las pruebas siguen "
+    "pasando tras cada uno. 3) Termina diciendo qué cambiaste, qué verificaste y qué queda pendiente.]")
+MIN_INSPECCION = 4   # llamadas a herramientas mínimas antes de opinar sobre un proyecto entero
+MAX_INSPECCION_REVISION = 10   # a partir de aquí (o con el contexto al 60 %) se obliga a escribir el informe
+CIERRE_REVISION = ("Ya tienes información suficiente y el contexto es limitado. Escribe AHORA el informe final usando solo lo que has "
+                   "visto (project_overview, las pruebas y el código leído), sin llamar más herramientas: hallazgos ordenados por impacto "
+                   "(Crítico / Importante / Menor) con archivo:línea, por qué importan y cómo arreglarlos; 2-3 cosas bien hechas; "
+                   "plan corto; y pregunta qué quieres que aplique.")
+
+
+def es_peticion_de_proyecto(texto):
+    return bool(REVISION_PROYECTO.search(texto) or MEJORA_PROYECTO.search(texto))
+
+
 def enriquecer_orden(texto):
+    if REVISION_PROYECTO.search(texto):
+        return texto + GUIA_REVISION
+    if MEJORA_PROYECTO.search(texto):
+        return texto + GUIA_MEJORA
     extra = ""
     for patron, guia in INTENCIONES:
         if patron.search(texto):
@@ -199,12 +250,12 @@ class Agente:
         """Recorta resultados viejos de herramientas y, si aun así no cabe, olvida los turnos más antiguos."""
         if len(self.mensajes) > 18:
             for m in self.mensajes[1:-8]:
-                if m["role"] == "tool" and len(m["content"]) > 600:
+                if m["role"] == "tool" and len(m["content"]) > 600 and not m["content"].startswith("PROYECTO:"):
                     m["content"] = m["content"][:500] + "\n… (resultado antiguo compactado)"
         ctx = self._contar_tokens_mensajes(self.mensajes)
         if ctx > 0.7 * self.limite_contexto:
             for m in self.mensajes[1:-4]:
-                if m["role"] == "tool" and len(m["content"]) > 300:
+                if m["role"] == "tool" and len(m["content"]) > 300 and not m["content"].startswith("PROYECTO:"):
                     m["content"] = m["content"][:250] + "\n… (compactado)"
             ctx = self._contar_tokens_mensajes(self.mensajes)
         while ctx > 0.9 * self.limite_contexto:
@@ -335,6 +386,11 @@ class Agente:
         orden = enriquecer_orden(texto) if self._usa_muletas() else texto
         requiere_herramienta = "[INSTRUCCIÓN" in orden
         uso_herramienta = False
+        exigir_inspeccion = bool(REVISION_PROYECTO.search(texto))   # revisar un proyecto sin leerlo no vale
+        inspecciones = 0
+        cierre_forzado = False
+        faltas_inspeccion = 0
+        vacias = 0
         recordatorios = 0
         verificaciones = 0
         fallos = 0
@@ -351,14 +407,21 @@ class Agente:
             for _ in range(MAX_PASOS):
                 self._sincronizar()
                 tok_in = self._contar_tokens_mensajes(self.mensajes)
+                if (exigir_inspeccion and not cierre_forzado and inspecciones >= MIN_INSPECCION
+                        and (inspecciones >= MAX_INSPECCION_REVISION or tok_in > 0.6 * self.limite_contexto)):
+                    cierre_forzado = True   # basta de leer: con tan poco contexto, lo siguiente sería perder lo ya visto
+                    self.mensajes.append({"role": "user", "content": CIERRE_REVISION})
+                    tok_in = self._contar_tokens_mensajes(self.mensajes)
                 tok_in_turno += tok_in
                 self.total_entrada += tok_in
 
                 reloj = Temporizador("Pensando", contar_tokens=True)
                 reloj.__enter__()
                 impresor, respuesta, nativas = ImpresorEnVivo(reloj), "", []
+                if exigir_inspeccion and inspecciones < MIN_INSPECCION:
+                    impresor.callado = True   # una opinión sin inspeccionar no se muestra: se pide inspeccionar primero
                 try:
-                    for tipo, dato in self._eventos():
+                    for tipo, dato in (self._eventos(herramientas=None) if cierre_forzado else self._eventos()):
                         if tipo == "texto":
                             reloj.tokens += 1
                             impresor(dato)
@@ -398,6 +461,24 @@ class Agente:
                     limpio, llamadas = extraer_llamadas(respuesta)
 
                 if not llamadas:
+                    if not respuesta.strip() and vacias < 2:
+                        # Los modelos que "piensan" a veces gastan todo el turno razonando y no contestan: se les insiste.
+                        vacias += 1
+                        self.mensajes.append({"role": "assistant", "content": "(sin respuesta)"})
+                        self.mensajes.append({"role": "user", "content": "Tu respuesta llegó vacía. Responde ahora con el resultado de tu trabajo: hallazgos concretos o lo que hiciste."})
+                        continue
+                    if exigir_inspeccion and inspecciones < MIN_INSPECCION and faltas_inspeccion < 2:
+                        if faltas_inspeccion == 0 and self._escalar("la revisión no inspeccionó el código"):
+                            faltas_inspeccion += 1
+                            continue
+                        faltas_inspeccion += 1
+                        if respuesta.strip():
+                            self.mensajes.append({"role": "assistant", "content": respuesta.strip()})
+                        self.mensajes.append({"role": "user", "content": (
+                            f"Todavía no has inspeccionado lo suficiente para opinar (solo {inspecciones} consultas). "
+                            "Llama project_overview, lee con read_file los archivos principales y ejecuta las pruebas con run_command. "
+                            "Después responde con hallazgos concretos (archivo:línea), no con un resumen del README.")})
+                        continue
                     if requiere_herramienta and not uso_herramienta and recordatorios < 2:
                         if recordatorios == 0 and self._escalar("el modelo local no usó herramientas"):
                             continue
@@ -456,6 +537,7 @@ class Agente:
                                               "content": "El usuario canceló toda la operación."})
                         self._imprimir_resumen_turno(tok_in_turno, tok_out_turno, time.perf_counter() - inicio_turno)
                         return ""
+                    inspecciones += 1
                     if resultado.startswith(("Error: old_text no aparece", "Error en los argumentos")):
                         fallos += 1
                     self.mensajes.append({"role": "tool", "tool_call_id": l["id"], "content": resultado})
