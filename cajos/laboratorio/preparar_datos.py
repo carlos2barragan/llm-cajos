@@ -1,7 +1,7 @@
 # Limpia el Quijote descargado de Gutenberg: quita la cabecera y el pie en inglés
-from pathlib import Path
+from ..rutas import DATOS
 
-carpeta = Path(__file__).parent / "datos"
+carpeta = DATOS
 crudo = (carpeta / "quijote_raw.txt").read_text(encoding="utf-8")
 
 inicio = crudo.index("*** START OF THE PROJECT GUTENBERG EBOOK")

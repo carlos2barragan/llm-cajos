@@ -1,4 +1,4 @@
-# servidor_cajos.py: mantiene el modelo cargado en la GPU y sirve respuestas en streaming por HTTP local.
+# cajos/programador/servidor.py: mantiene el modelo cargado en la GPU y sirve respuestas en streaming por HTTP local.
 import argparse
 import gc
 import json
@@ -10,8 +10,9 @@ os.environ["TORCH_LOGS"] = "-all"
 os.environ["TF_CPP_MIN_LOG_LEVEL"] = "3"
 
 import torch
-from cajos import generar_en_vivo
-from programador_cajos import ESQUEMAS, MODELO_POR_DEFECTO, cargar_modelo
+from ..chat.nucleo import generar_en_vivo
+from .herramientas import ESQUEMAS
+from .modelo_hf import MODELO_POR_DEFECTO, cargar_modelo
 
 HOST = "127.0.0.1"
 PUERTO = 8765

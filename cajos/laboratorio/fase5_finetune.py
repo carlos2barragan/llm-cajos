@@ -17,15 +17,16 @@
 import json
 import random
 import time
-from pathlib import Path
 import torch
 from transformers import AutoModelForCausalLM, AutoTokenizer
 from peft import LoraConfig, get_peft_model
-from cajos import MODELO_BASE, SISTEMA, RUTA_LORA   # los mismos que usan el chat y la app
+
+from ..rutas import DATOS
+from ..chat.nucleo import MODELO_BASE, SISTEMA, RUTA_LORA   # los mismos que usan el chat y la app
 
 torch.manual_seed(1337)
 random.seed(1337)
-carpeta_datos = Path(__file__).parent / "datos"
+carpeta_datos = DATOS
 EPOCAS = 3
 LR = 1e-4
 
@@ -144,6 +145,6 @@ for epoca in range(EPOCAS):
 # Solo se guardan las matrices LoRA: unos pocos MB en vez de 3 GB
 modelo.save_pretrained(RUTA_LORA)
 tok.save_pretrained(RUTA_LORA)
-print("💾 Adaptador LoRA guardado en llm_cajos_lora/", flush=True)
+print("💾 Adaptador LoRA guardado en modelos/llm_cajos_lora/", flush=True)
 
 examen("DESPUÉS del fine-tuning (llm-cajos)")

@@ -1,0 +1,14 @@
+# Versiones con las que se probó el proyecto (Windows, RTX 5060 Ti, Python 3.12).
+# PyTorch con CUDA 12.8 se instala aparte:
+#   pip install torch --index-url https://download.pytorch.org/whl/cu128
+transformers>=5.0
+accelerate
+bitsandbytes
+peft
+tokenizers
+numpy
+matplotlib
+gradio
+sentence-transformers
+diffusers
+pypdf

@@ -2,21 +2,21 @@
 #
 # Idea: mirando SOLO la letra actual, predecir cuál será la siguiente.
 # Ejemplo: después de "q" casi siempre viene "u". El modelo debe descubrirlo solo.
-from pathlib import Path
 import torch
 import torch.nn as nn
 import torch.nn.functional as F
-from utiles_entreno import evaluar, graficar_curva
+
+from ..rutas import DATOS, RESULTADOS
+from .utiles import evaluar, graficar_curva
 
 torch.manual_seed(1337)
 dispositivo = "cuda" if torch.cuda.is_available() else "cpu"
-carpeta = Path(__file__).parent
 
 # ---------------------------------------------------------------
 # 1) TOKENIZER: convertir texto en números
 #    Nuestro "vocabulario" son todas las letras distintas del texto.
 # ---------------------------------------------------------------
-texto = (carpeta / "datos" / "quijote.txt").read_text(encoding="utf-8")
+texto = (DATOS / "quijote.txt").read_text(encoding="utf-8")
 letras = sorted(set(texto))
 tam_vocab = len(letras)
 letra_a_num = {c: i for i, c in enumerate(letras)}
@@ -115,8 +115,8 @@ print("\n===== DESPUÉS de entrenar =====")
 print(escribir())
 
 # Gráfica del aprendizaje
-graficar_curva(historial, "llm-cajos · Fase 2 · Bigrama", carpeta / "fase2_curva_loss.png")
-print("\n📈 Gráfica guardada en fase2_curva_loss.png")
+graficar_curva(historial, "llm-cajos · Fase 2 · Bigrama", RESULTADOS / "fase2_curva_loss.png")
+print("\n📈 Gráfica guardada en resultados/fase2_curva_loss.png")
 
 # Curiosidad: ¿qué aprendió después de la "q"?
 probs_q = F.softmax(modelo.tabla.weight[letra_a_num["q"]], dim=-1)

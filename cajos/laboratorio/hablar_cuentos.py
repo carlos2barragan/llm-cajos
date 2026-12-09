@@ -1,16 +1,16 @@
 # Habla con llm-cajos v2: escribe el inicio de un cuento (en inglés) y él lo termina.
-# Uso:  python hablar_cuentos.py
-from pathlib import Path
+# Uso:  python -m cajos.laboratorio.hablar_cuentos
 import torch
 from tokenizers import Tokenizer
-from modelo_gpt_v2 import GPT, Config
 
-carpeta = Path(__file__).parent
+from ..rutas import DATOS, MODELOS
+from .modelo_gpt_v2 import GPT, Config
+
 dispositivo = "cuda" if torch.cuda.is_available() else "cpu"
 
-tok = Tokenizer.from_file(str(carpeta / "datos" / "tinystories" / "tokenizer.json"))
+tok = Tokenizer.from_file(str(DATOS / "tinystories" / "tokenizer.json"))
 id_fin = tok.token_to_id("<|endoftext|>")
-ckpt = torch.load(carpeta / "llm_cajos_v2.pt", map_location=dispositivo)
+ckpt = torch.load(MODELOS / "llm_cajos_v2.pt", map_location=dispositivo)
 modelo = GPT(Config(**ckpt["cfg"])).to(dispositivo)
 modelo.load_state_dict(ckpt["modelo"])
 modelo.eval()

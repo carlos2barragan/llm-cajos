@@ -1,2 +1,3 @@
 @echo off
-"C:\Users\bcarl\llm-cajos\.venv\Scripts\python.exe" "C:\Users\bcarl\llm-cajos\programador_cajos.py" %*
+rem Alias corto de cajos-code.
+call "%~dp0cajos-code.bat" %*

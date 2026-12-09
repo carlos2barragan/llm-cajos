@@ -9,6 +9,11 @@ __pycache__/
 # Datos grandes o descargables
 datos/tinystories/
 
-# Imágenes generadas por cajos
-imagenes/
+# Salidas generadas por cajos (dibujos, etc.)
+salidas/
+
+# Copias de seguridad que hace cajos-code antes de editar
 .cajos_backups/
+
+# Herramientas locales del agente
+.atl/

@@ -9,11 +9,11 @@
 # comerciales, revisa sus condiciones en https://huggingface.co/stabilityai/sd-turbo
 import re
 import time
-from pathlib import Path
 import torch
 
-carpeta = Path(__file__).parent
-CARPETA_IMAGENES = carpeta / "imagenes"
+from ..rutas import IMAGENES
+
+CARPETA_IMAGENES = IMAGENES
 MODELO_IMAGEN = "stabilityai/sd-turbo"
 
 # Frases con las que el usuario pide un dibujo. Usamos reglas simples en vez de
@@ -71,7 +71,7 @@ class Pintor:
 
     @torch.no_grad()
     def dibujar(self, prompt_en, pasos=2, semilla=None):
-        """Genera una imagen de 512x512 y la guarda en imagenes/. Devuelve (ruta, segundos).
+        """Genera una imagen de 512x512 y la guarda en salidas/imagenes/. Devuelve (ruta, segundos).
         guidance_scale=0: los modelos Turbo no usan "classifier-free guidance"."""
         generador = torch.Generator("cuda").manual_seed(semilla) if semilla is not None else None
         t0 = time.time()

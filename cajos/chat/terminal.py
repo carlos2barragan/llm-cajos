@@ -1,10 +1,10 @@
 # Chat con llm-cajos (Fase 5): Qwen + tu adaptador LoRA, con memoria de la conversación,
 # RAG (base de conocimiento propia y tus documentos) y dibujos con SD-Turbo.
-# Uso:  python chat_cajos.py
+# Uso:  python -m cajos.chat.terminal
 import os
-from cajos import SISTEMA, cargar_cajos, cargar_buscador, cargar_pintor, generar_en_vivo
-from rag import prompt_con_contexto, titulos_usados
-from imagenes import es_pedido_de_dibujo, escribir_prompt
+from .nucleo import SISTEMA, cargar_cajos, cargar_buscador, cargar_pintor, generar_en_vivo
+from .rag import prompt_con_contexto, titulos_usados
+from .imagenes import es_pedido_de_dibujo, escribir_prompt
 
 modelo, tok = cargar_cajos()
 buscador = cargar_buscador()
@@ -14,7 +14,7 @@ usar_rag = buscador is not None
 historial = [{"role": "system", "content": SISTEMA}]
 print("🤖 llm-cajos listo. Escribe tu mensaje. Empieza con 'dibuja…' para pedir una imagen.")
 print("   Comandos: 'salir', 'nuevo' (borrar memoria), 'rag' (activar/desactivar documentos)")
-print(f"   RAG: {'activado' if usar_rag else 'no disponible (ejecuta rag_indexar.py)'}")
+print(f"   RAG: {'activado' if usar_rag else 'no disponible (ejecuta python -m cajos.chat.rag_indexar)'}")
 while True:
     texto = input("\nTú > ").strip()
     comando = texto.lower()
