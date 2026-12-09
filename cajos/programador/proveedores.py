@@ -2,7 +2,7 @@
 #
 #   local  -> Ollama / llama.cpp / LM Studio en tu PC (rápido, privado, sin límites)
 #   nube   -> Groq, Gemini, OpenRouter, Cerebras, xAI... cualquier API compatible con OpenAI
-#   hf     -> el servidor_cajos.py antiguo (transformers) para tu LoRA "cajos"
+#   hf     -> el servidor.py antiguo (transformers) para tu LoRA "cajos"
 #
 # El Enrutador decide a quién preguntar según el modo (local | auto | nube). En "auto" cajos empieza
 # con el modelo local y escala a la nube cuando el local falla. Sin dependencias: solo la biblioteca estándar.
@@ -14,6 +14,8 @@ import sys
 import urllib.error
 import urllib.request
 from pathlib import Path
+
+from ..rutas import RAIZ
 
 ARCHIVO_CONFIG = Path.home() / ".cajos_proveedores.json"
 PUERTO_SERVIDOR = 8765
@@ -422,7 +424,7 @@ class ProveedorOpenAI(Proveedor):
 
 
 class ProveedorCajosHF(Proveedor):
-    """El servidor_cajos.py antiguo (transformers): solo devuelve texto; las llamadas se leen del texto."""
+    """El servidor HF antiguo (servidor.py) (transformers): solo devuelve texto; las llamadas se leen del texto."""
     tipo = "cajos_hf"
 
     def disponible(self):
@@ -437,8 +439,8 @@ class ProveedorCajosHF(Proveedor):
             return {"ok": False, "modelos": [], "error": str(e)}
 
     def iniciar(self):
-        """Lanza servidor_cajos.py oculto en segundo plano con el mismo Python del entorno virtual."""
-        script = Path(__file__).resolve().parent / "servidor_cajos.py"
+        """Lanza cajos.programador.servidor oculto en segundo plano con el mismo Python del entorno virtual."""
+        script = Path(__file__).resolve().parent / "servidor.py"
         if not script.exists():
             return None
         py = Path(sys.executable)
@@ -449,8 +451,8 @@ class ProveedorCajosHF(Proveedor):
             flags = subprocess.DETACHED_PROCESS | subprocess.CREATE_NEW_PROCESS_GROUP | subprocess.CREATE_NO_WINDOW
         with open(Path.home() / ".cajos_servidor.log", "a", encoding="utf-8") as log:
             return subprocess.Popen(
-                [ejecutable, str(script), "--modelo", self.modelo, "--puerto", str(self.url.rsplit(":", 1)[-1])],
-                cwd=str(script.parent), stdout=log, stderr=log, stdin=subprocess.DEVNULL,
+                [ejecutable, "-m", "cajos.programador.servidor", "--modelo", self.modelo, "--puerto", str(self.url.rsplit(":", 1)[-1])],
+                cwd=str(RAIZ), stdout=log, stderr=log, stdin=subprocess.DEVNULL,
                 creationflags=flags, close_fds=True)
 
     def cambiar_modelo(self, nuevo):

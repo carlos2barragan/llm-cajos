@@ -16,7 +16,7 @@ from datetime import datetime
 from pathlib import Path
 from urllib.parse import urlparse
 
-from ui_cajos import FIN, NEGRITA, T, Temporizador, elegir_opcion
+from .interfaz import FIN, NEGRITA, T, Temporizador, elegir_opcion
 
 MAX_RESULTADO = 6000
 MAX_CHARS_LECTURA = 5000     # cuánto texto de un archivo se entrega por cada read_file (el resto, por tramos)

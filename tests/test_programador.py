@@ -1,17 +1,23 @@
-# Tests de programador_cajos.py sin cargar ningún modelo: las herramientas, el permiso,
+# Tests de cajos.programador sin cargar ningún modelo: las herramientas, el permiso,
 # la lectura de <tool_call> y el bucle agente con un "modelo" falso.
-# Uso:  python -m unittest test_programador.py
+# Uso (desde la raíz del repo):  python -m unittest discover -s tests -t .
+import re
 import tempfile
 import unittest
 from contextlib import redirect_stdout
 from io import StringIO
 from pathlib import Path
 
-from programador_cajos import Agente, Herramientas, ImpresorEnVivo, extraer_llamadas
+from cajos.programador.agente import Agente, ImpresorEnVivo
+from cajos.programador.herramientas import Herramientas, OperacionCancelada, extraer_llamadas
 
 
 def silencio():
     return redirect_stdout(StringIO())
+
+
+def sin_ansi(texto):
+    return re.sub(r"\x1b\[[0-9;]*m", "", texto)
 
 
 class TestHerramientas(unittest.TestCase):
@@ -41,14 +47,13 @@ class TestHerramientas(unittest.TestCase):
         self.respuestas = ["s"]
         with silencio():
             r = self.h.edit_file("app.py", "return a - b", "return a + b")
-        self.assertEqual(r, "Editado app.py.")
+        self.assertEqual(r, "Editado app.py (+1 agregadas, -1 eliminadas).")
         self.assertIn("return a + b", (self.raiz / "app.py").read_text(encoding="utf-8"))
 
     def test_editar_rechazado_no_toca_el_archivo(self):
         self.respuestas = ["n"]
-        with silencio():
-            r = self.h.edit_file("app.py", "return a - b", "return a + b")
-        self.assertIn("rechazó", r)
+        with silencio(), self.assertRaises(OperacionCancelada):
+            self.h.edit_file("app.py", "return a - b", "return a + b")
         self.assertIn("return a - b", (self.raiz / "app.py").read_text(encoding="utf-8"))
 
     def test_editar_texto_inexistente_o_repetido(self):
@@ -66,9 +71,10 @@ class TestHerramientas(unittest.TestCase):
     def test_comando_con_y_sin_permiso(self):
         self.respuestas = ["n", "s"]
         with silencio():
-            self.assertIn("no dejó", self.h.run_command("echo hola"))
+            with self.assertRaises(OperacionCancelada):
+                self.h.run_command("echo hola")
             r = self.h.run_command("echo hola")
-        self.assertIn("Código de salida 0", r)
+        self.assertIn("ÉXITO (código 0", r)
         self.assertIn("hola", r)
 
     def test_buscar_y_listar(self):
@@ -114,7 +120,7 @@ class TestLlamadas(unittest.TestCase):
             for trozo in ["Hola, ", "voy <tool", "_call>{\"name\"", ": 1}</tool_call>"]:
                 imp(trozo)
             imp.terminar()
-        self.assertEqual(salida.getvalue(), "Hola, voy\n")
+        self.assertEqual(sin_ansi(salida.getvalue()), "  ● Hola, voy")
 
     def test_impresor_esconde_la_llamada_en_bloque_json(self):
         salida = StringIO()
@@ -123,7 +129,7 @@ class TestLlamadas(unittest.TestCase):
             for trozo in ["Lo leo.\n``", "`json\n{\n  \"na", "me\": \"read_file\", \"arguments\": {}}\n```"]:
                 imp(trozo)
             imp.terminar()
-        self.assertEqual(salida.getvalue(), "Lo leo.\n")
+        self.assertEqual(sin_ansi(salida.getvalue()), "  ● Lo leo.")
 
     def test_impresor_muestra_json_normal_y_texto_largo(self):
         salida = StringIO()
@@ -133,7 +139,7 @@ class TestLlamadas(unittest.TestCase):
             for i in range(0, len(texto), 7):
                 imp(texto[i:i + 7])
             imp.terminar()
-        self.assertEqual(salida.getvalue(), texto + "\n")
+        self.assertEqual(sin_ansi(salida.getvalue()), "  ● " + texto + "\n")
 
 
 class TestAgente(unittest.TestCase):

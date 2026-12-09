@@ -1,13 +1,13 @@
 # Habla con llm-cajos: escribe un comienzo y él continúa al estilo del Quijote.
-# Uso:  python hablar.py
-from pathlib import Path
+# Uso:  python -m cajos.laboratorio.hablar
 import torch
-from modelo_gpt import GPT, Config
 
-carpeta = Path(__file__).parent
+from ..rutas import MODELOS
+from .modelo_gpt import GPT, Config
+
 dispositivo = "cuda" if torch.cuda.is_available() else "cpu"
 
-ckpt = torch.load(carpeta / "llm_cajos.pt", map_location=dispositivo)
+ckpt = torch.load(MODELOS / "llm_cajos.pt", map_location=dispositivo)
 letras = ckpt["letras"]
 letra_a_num = {c: i for i, c in enumerate(letras)}
 modelo = GPT(Config(**ckpt["cfg"])).to(dispositivo)

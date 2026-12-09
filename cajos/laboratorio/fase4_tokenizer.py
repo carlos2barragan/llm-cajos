@@ -5,11 +5,12 @@
 #   "t" + "h" -> "th",  "th" + "e" -> "the",  " " + "the" -> " the" ...
 # Así una palabra común es 1 token, y una rara se parte en trozos.
 # Ventaja: el modelo "ve" ~4 veces más texto con el mismo contexto.
-from pathlib import Path
+
+from ..rutas import DATOS
 import numpy as np
 from tokenizers import Tokenizer, models, trainers, pre_tokenizers, decoders
 
-carpeta = Path(__file__).parent / "datos" / "tinystories"
+carpeta = DATOS / "tinystories"
 TAM_VOCAB = 4096
 FIN = "<|endoftext|>"   # separador entre cuentos
 

@@ -1,14 +1,14 @@
 # Piezas comunes de llm-cajos (Fase 5 en adelante): cargar el modelo, armar la
-# conversación y generar respuestas token a token. Las usan chat_cajos.py
-# (terminal) y app_cajos.py (navegador), y fase5_finetune.py toma de aquí las
+# conversación y generar respuestas token a token. Las usan terminal.py
+# (terminal) y web.py (navegador), y laboratorio/fase5_finetune.py toma de aquí las
 # constantes para que entrenamiento y uso nunca se desincronicen.
-from pathlib import Path
 from threading import Thread
 
-carpeta = Path(__file__).parent
+from ..rutas import MODELOS
+
 MODELO_BASE = "Qwen/Qwen2.5-1.5B-Instruct"
 SISTEMA = "Eres un asistente útil."   # neutro: la identidad la aprende con LoRA
-RUTA_LORA = carpeta / "llm_cajos_lora"
+RUTA_LORA = MODELOS / "llm_cajos_lora"
 
 
 def cargar_cajos(dispositivo="cuda"):
@@ -27,16 +27,16 @@ def cargar_cajos(dispositivo="cuda"):
 
 def cargar_buscador():
     """El buscador RAG si existe el índice; si no, None (cajos responde de memoria)."""
-    from rag import Buscador, RUTA_INDICE
+    from .rag import Buscador, RUTA_INDICE
     if not RUTA_INDICE.exists():
-        print("⚠️  No hay índice RAG. Ejecuta rag_indexar.py para activarlo.")
+        print("⚠️  No hay índice RAG. Ejecuta python -m cajos.chat.rag_indexar para activarlo.")
         return None
     return Buscador()
 
 
 def cargar_pintor():
     """SD-Turbo para dibujar, o None si no se puede cargar."""
-    from imagenes import Pintor
+    from .imagenes import Pintor
     try:
         return Pintor()
     except Exception as e:   # sin internet la primera vez, o sin espacio en la GPU

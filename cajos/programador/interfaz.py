@@ -1,4 +1,4 @@
-# ui_cajos.py: todo lo visual de cajos programador (colores ANSI, banners, selectores, reloj).
+# interfaz.py: todo lo visual de cajos programador (colores ANSI, banners, selectores, reloj).
 # No contiene lógica del agente: solo dibuja en la terminal y lee teclas.
 import os
 import sys

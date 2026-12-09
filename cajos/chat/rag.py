@@ -13,11 +13,11 @@
 # escrita para este proyecto) y tus documentos (datos/rag/mis_documentos/).
 # No se consulta nada en internet.
 import re
-from pathlib import Path
 import torch
 
-carpeta = Path(__file__).parent
-CARPETA_RAG = carpeta / "datos" / "rag"
+from ..rutas import DATOS
+
+CARPETA_RAG = DATOS / "rag"
 CARPETA_CONOCIMIENTO = CARPETA_RAG / "conocimiento"   # artículos propios de llm-cajos (.md)
 CARPETA_MIS_DOCS = CARPETA_RAG / "mis_documentos"     # aquí puedes poner tus .txt, .md o .pdf
 RUTA_INDICE = CARPETA_RAG / "indice.pt"

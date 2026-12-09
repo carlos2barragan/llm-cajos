@@ -8,24 +8,23 @@
 #  - CHECKPOINTS con REANUDACIÓN: si cortas el entrenamiento (Ctrl+C, apagón...)
 #    vuelve a ejecutar el script y continúa donde se quedó.
 #
-# Uso:  python fase4_entrenar.py            (entrena / reanuda)
-#       python fase4_entrenar.py --prueba   (solo mide la velocidad)
+# Uso:  python -m cajos.laboratorio.fase4_entrenar            (entrena / reanuda)
+#       python -m cajos.laboratorio.fase4_entrenar --prueba   (solo mide la velocidad)
 import math
 import sys
 import time
-from pathlib import Path
 import numpy as np
 import torch
 from tokenizers import Tokenizer
-from modelo_gpt_v2 import GPT, Config
-from utiles_entreno import autocast_bf16 as autocast, evaluar, graficar_curva
+from .modelo_gpt_v2 import GPT, Config
+from ..rutas import DATOS, MODELOS, RESULTADOS
+from .utiles import autocast_bf16 as autocast, evaluar, graficar_curva
 
 torch.manual_seed(1337)
 torch.backends.cuda.matmul.allow_tf32 = True
 dispositivo = "cuda"
-carpeta = Path(__file__).parent
-carpeta_datos = carpeta / "datos" / "tinystories"
-ruta_ckpt = carpeta / "llm_cajos_v2.pt"
+carpeta_datos = DATOS / "tinystories"
+ruta_ckpt = MODELOS / "llm_cajos_v2.pt"
 
 # ---- Hiperparámetros ----
 MINI_LOTE = 32          # secuencias por pasada (lo que cabe en VRAM)
@@ -136,7 +135,7 @@ for paso in range(paso_inicial, PASOS + 1):
 
 print(f"\n✅ Entrenamiento terminado en {(time.time()-t0)/60:.1f} min. Mejor loss valid: {mejor_valid:.3f}", flush=True)
 
-graficar_curva(historial, "llm-cajos v2 · Fase 4 · TinyStories", carpeta / "fase4_curva_loss.png")
+graficar_curva(historial, "llm-cajos v2 · Fase 4 · TinyStories", RESULTADOS / "fase4_curva_loss.png")
 
 for inicio in ["Once upon a time", "Tom and his dog", "The little dragon was sad because"]:
     print(f"\n===== llm-cajos v2: '{inicio}' =====", flush=True)

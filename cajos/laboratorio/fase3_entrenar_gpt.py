@@ -1,13 +1,12 @@
 # Fase 3 - Entrenar el GPT de llm-cajos con el Quijote
 import time
-from pathlib import Path
 import torch
-from modelo_gpt import GPT, Config
-from utiles_entreno import autocast_bf16 as autocast, evaluar, graficar_curva
+from .modelo_gpt import GPT, Config
+from ..rutas import DATOS, MODELOS, RESULTADOS
+from .utiles import autocast_bf16 as autocast, evaluar, graficar_curva
 
 torch.manual_seed(1337)
 dispositivo = "cuda"
-carpeta = Path(__file__).parent
 
 # ---- Hiperparámetros (los "ajustes" del entrenamiento) ----
 TAM_LOTE = 64
@@ -16,7 +15,7 @@ EVAL_CADA = 250
 LR = 3e-4  # learning rate: cuánto ajustamos los pesos en cada paso
 
 # ---- Tokenizer por caracteres (igual que en la Fase 2) ----
-texto = (carpeta / "datos" / "quijote.txt").read_text(encoding="utf-8")
+texto = (DATOS / "quijote.txt").read_text(encoding="utf-8")
 letras = sorted(set(texto))
 letra_a_num = {c: i for i, c in enumerate(letras)}
 num_a_letra = {i: c for i, c in enumerate(letras)}
@@ -65,7 +64,7 @@ for paso in range(PASOS + 1):
         if l["valid"] < mejor_valid:
             mejor_valid = l["valid"]
             torch.save({"modelo": modelo.state_dict(), "cfg": cfg.__dict__, "letras": letras},
-                       carpeta / "llm_cajos.pt")
+                       MODELOS / "llm_cajos.pt")
         if paso % 1000 == 0:
             print("   📝 muestra:", muestra(150).replace("\n", " "), flush=True)
 
@@ -78,9 +77,9 @@ for paso in range(PASOS + 1):
     optimizador.step()
 
 print(f"\n✅ Entrenamiento terminado en {(time.time()-t0)/60:.1f} min. Mejor loss valid: {mejor_valid:.3f}", flush=True)
-print("💾 Modelo guardado en llm_cajos.pt", flush=True)
+print("💾 Modelo guardado en modelos/llm_cajos.pt", flush=True)
 
-graficar_curva(historial, "llm-cajos · Fase 3 · GPT", carpeta / "fase3_curva_loss.png")
+graficar_curva(historial, "llm-cajos · Fase 3 · GPT", RESULTADOS / "fase3_curva_loss.png")
 
 print("\n===== llm-cajos escribe (modelo final) =====", flush=True)
 print(muestra(800), flush=True)

@@ -1,14 +1,14 @@
 # Interfaz web de llm-cajos con Gradio: chatea desde el navegador.
-# Uso:  python app_cajos.py   -> abre http://127.0.0.1:7860
+# Uso:  python -m cajos.chat.web   -> abre http://127.0.0.1:7860
 #
 # Diseño: "cuaderno de entrenamiento". Fondo de papel milimetrado y los colores
 # de las gráficas de loss de matplotlib (azul = entreno, naranja = validación).
 # La cabecera muestra la genealogía de llm-cajos: cuántos parámetros tuvo cada
 # generación y un texto real que escribió cada una.
 import gradio as gr
-from cajos import SISTEMA, cargar_cajos, cargar_buscador, cargar_pintor, generar_en_vivo
-from rag import prompt_con_contexto, lista_fuentes
-from imagenes import es_pedido_de_dibujo, escribir_prompt
+from .nucleo import SISTEMA, cargar_cajos, cargar_buscador, cargar_pintor, generar_en_vivo
+from .rag import prompt_con_contexto, lista_fuentes
+from .imagenes import es_pedido_de_dibujo, escribir_prompt
 
 MARCA_FUENTES = "\n\n---\n📚 **Fuentes consultadas**\n"
 
