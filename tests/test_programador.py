@@ -1,7 +1,9 @@
 # Tests de cajos.programador sin cargar ningún modelo: las herramientas, el permiso,
 # la lectura de <tool_call> y el bucle agente con un "modelo" falso.
 # Uso (desde la raíz del repo):  python -m unittest discover -s tests -t .
+import os
 import re
+import subprocess
 import tempfile
 import unittest
 from contextlib import redirect_stdout
@@ -384,6 +386,115 @@ class TestRevisionDeProyecto(unittest.TestCase):
             with silencio():
                 respuesta = agente.turno("¿qué hay en esta carpeta?")
         self.assertEqual(respuesta, "Aquí está el resultado.")
+
+
+class TestSeguridad(unittest.TestCase):
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        self.raiz = Path(self.tmp.name, "repo")
+        self.raiz.mkdir()
+        self.preguntas = []
+        self.respuesta = "n"
+        self.h = Herramientas(self.raiz, preguntar=lambda p: self.preguntas.append(p) or self.respuesta)
+
+    def tearDown(self):
+        self.tmp.cleanup()
+
+    def _git(self, *args, cwd=None):
+        return subprocess.run(["git", *args], cwd=cwd or self.raiz, capture_output=True, text=True, check=True).stdout
+
+    def _repo_con_remoto(self):
+        remoto = Path(self.tmp.name, "remoto.git")
+        self._git("init", "-q", "--bare", str(remoto))
+        self._git("init", "-q")
+        self._git("config", "user.email", "t@t")
+        self._git("config", "user.name", "t")
+        (self.raiz / "credentials.json").write_text("{}\n", encoding="utf-8")
+        self._git("add", "-A")
+        self._git("commit", "-qm", "base")
+        self._git("remote", "add", "origin", str(remoto))
+
+    def test_git_sync_no_borra_del_repo_un_sensible_ya_versionado(self):
+        self._repo_con_remoto()
+        (self.raiz / "credentials.json").write_text('{"a": 1}\n', encoding="utf-8")
+        (self.raiz / ".env").write_text("A=1\n", encoding="utf-8")
+        (self.raiz / "app.py").write_text("x = 1\n", encoding="utf-8")
+        self.respuesta = "s"
+        with silencio():
+            r = self.h.git_sync("feat: app")
+        self.assertIn("COMMIT_Y_PUSH_OK", r)
+        self.assertEqual(self._git("ls-files").split(), ["app.py", "credentials.json"])
+        self.assertEqual(self._git("show", "HEAD:credentials.json"), "{}\n")
+        self.assertTrue((self.raiz / ".env").exists())
+
+    def test_git_sync_pregunta_aunque_la_sesion_este_aprobada(self):
+        self._repo_con_remoto()
+        (self.raiz / "app.py").write_text("x = 1\n", encoding="utf-8")
+        self.h.aprobar_todo = True
+        with silencio(), self.assertRaises(OperacionCancelada):
+            self.h.git_sync("feat: app")
+        self.assertEqual(len(self.preguntas), 1)
+        self.assertEqual(self._git("log", "--format=%s").split(), ["base"])
+
+    def test_comandos_que_cambian_cosas_piden_permiso(self):
+        for comando in ("git status & echo x > a.txt", "python -m pytest & echo x", "git branch -D rama",
+                        "git diff --output=a.txt", "git log --output a.txt", "git status\necho x"):
+            with self.subTest(comando=comando), silencio(), self.assertRaises(OperacionCancelada):
+                self.h.run_command(comando)
+        with silencio():
+            for comando in ("git status", "git branch -vv", "git diff --stat && git log -1"):
+                self.h.run_command(comando)
+        self.assertEqual(len(self.preguntas), 6)
+
+    def test_la_configuracion_de_cajos_pregunta_siempre(self):
+        self.h.aprobar_todo = True
+        for ruta in (".cajos.json", "CAJOS.md", ".cajos/skills/x/SKILL.md", ".git/hooks/pre-commit"):
+            with self.subTest(ruta=ruta), silencio(), self.assertRaises(OperacionCancelada):
+                self.h.write_file(ruta, "x\n")
+            self.assertFalse((self.raiz / ruta).exists())
+        (self.raiz / "a.txt").write_text("x\n", encoding="utf-8")
+        for metodo in (self.h.copy_file, self.h.move_file):
+            with silencio(), self.assertRaises(OperacionCancelada):
+                metodo("a.txt", ".cajos.json")
+        with silencio():
+            self.h.write_file("normal.txt", "x\n")   # el resto sigue aprobado
+        self.assertEqual(len(self.preguntas), 6)
+
+    def test_copias_de_seguridad_no_se_pisan(self):
+        (self.raiz / "a.txt").write_text("1\n", encoding="utf-8")
+        self.respuesta = "t"
+        with silencio():
+            self.h.write_file("a.txt", "2\n")
+            self.h.write_file("a.txt", "3\n")
+        copias = sorted(p.read_text(encoding="utf-8") for p in (self.raiz / ".cajos_backups").iterdir())
+        self.assertEqual(copias, ["1\n", "2\n"])
+
+    def test_las_pruebas_corren_aunque_python_no_este_en_el_path(self):
+        from unittest import mock
+        with mock.patch.dict(os.environ, {"PATH": ""}), silencio():
+            self.respuesta = "s"
+            r = self.h.run_command('python -c "print(7)"')
+        self.assertIn("ÉXITO", r)
+
+    def test_el_diff_para_el_commit_oculta_claves(self):
+        clave = "sk-" + "a" * 30
+        self.h.resumen_git = lambda: "+TOKEN = '%s'" % clave
+        vistos = []
+        agente = Agente(lambda m: iter([""]), self.h)
+        agente.enr = EnrutadorFalso(vistos)
+        self.h.redactar = True
+        with silencio():
+            agente._mensaje_commit()
+        self.assertNotIn(clave, vistos[0][-1]["content"])
+
+
+class EnrutadorFalso:
+    def __init__(self, vistos):
+        self.vistos = vistos
+
+    def generar(self, mensajes, herramientas=None, max_tokens=0):
+        self.vistos.append(mensajes)
+        yield ("texto", "feat: algo")
 
 
 if __name__ == "__main__":

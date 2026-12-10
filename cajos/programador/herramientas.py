@@ -10,6 +10,7 @@ import re
 import shutil
 import socket
 import subprocess
+import sys
 import time
 import urllib.request
 from datetime import datetime
@@ -26,8 +27,9 @@ TIMEOUT_PRUEBAS_OVERVIEW = 90
 IGNORAR = {".git", ".venv", "venv", "node_modules", "__pycache__", ".idea", ".vscode", "dist", "build",
            ".cajos_backups", ".pytest_cache", ".mypy_cache"}
 
+# `git branch` solo para listar (crear, renombrar o borrar ramas pide permiso).
 COMANDOS_LECTURA_GIT = re.compile(
-    r"^\s*git\s+(status|diff|log|show|branch|rev-parse)(\s|$)"
+    r"^\s*git\s+((status|diff|log|show|rev-parse)(\s|$)|branch(\s+(-a|-r|-v|-vv|--all|--list|--show-current))*\s*$)"
 )
 
 # Comandos que SIEMPRE piden confirmación, incluso con "aprobar toda la sesión".
@@ -73,7 +75,8 @@ def _es_comando_lectura_git(command):
     if not partes:
         return False
     for parte in partes:
-        if any(op in parte for op in ("|", ";", ">", "<")):
+        # `--output` hace que git diff/log escriban archivos; un `&` suelto o un salto de línea encadenan otro comando.
+        if any(op in parte for op in ("|", ";", ">", "<", "&", "\n", "--output")):
             return False
         if not COMANDOS_LECTURA_GIT.match(parte):
             return False
@@ -82,9 +85,22 @@ def _es_comando_lectura_git(command):
 
 def _es_comando_seguro(command):
     """True para comandos de prueba conocidos y sin encadenar (pytest, unittest, npm test...)."""
-    if any(op in command for op in ("&&", "||", "|", ";", ">", "<", "`", "$(", "\n")):
+    if any(op in command for op in ("&", "|", ";", ">", "<", "`", "$(", "\n")):
         return False
     return bool(SEGUROS.match(command))
+
+
+def _entorno():
+    """Entorno de los comandos: si `python` no está en el PATH, sirve el que está ejecutando cajos (va al final)."""
+    entorno = dict(os.environ)
+    entorno["PATH"] = os.pathsep.join(filter(None, (entorno.get("PATH", ""), str(Path(sys.executable).parent))))
+    return entorno
+
+
+def es_configuracion(relativa):
+    """Archivos que deciden qué se ejecuta o qué instruye al agente: modificarlos pregunta siempre."""
+    partes = [p.lower().rstrip(". ") for p in Path(relativa).parts]
+    return any(p in (".git", ".cajos") for p in partes) or bool(partes) and partes[-1] in (".cajos.json", "cajos.md")
 
 
 def ejecutar_con_limite(comando, cwd, timeout):
@@ -92,8 +108,8 @@ def ejecutar_con_limite(comando, cwd, timeout):
     árbol de procesos: con subprocess.run(shell=True) en Windows solo muere cmd.exe, el proceso hijo conserva las tuberías
     abiertas y la lectura se queda colgada."""
     extra = {"start_new_session": True} if os.name != "nt" else {}
-    proceso = subprocess.Popen(comando, shell=True, cwd=cwd, stdout=subprocess.PIPE, stderr=subprocess.PIPE,
-                               text=True, encoding="utf-8", errors="replace", **extra)
+    proceso = subprocess.Popen(comando, shell=True, cwd=cwd, env=_entorno(), stdout=subprocess.PIPE,
+                               stderr=subprocess.PIPE, text=True, encoding="utf-8", errors="replace", **extra)
     try:
         salida, error = proceso.communicate(timeout=timeout)
     except subprocess.TimeoutExpired:
@@ -257,12 +273,16 @@ class Herramientas:
         print(f"  {ten}└─ Total en {nombre}: {T['acento']}+{agregadas}{ten} / {T['error']}-{eliminadas} líneas{FIN}")
         return agregadas, eliminadas
 
+    def _permiso_archivo(self, accion, *rutas):
+        """Permiso para modificar archivos: la configuración pregunta siempre, aunque la sesión esté aprobada."""
+        self.permiso(accion, forzar=any(es_configuracion(self.relativa(p)) for p in rutas))
+
     def _respaldar(self, p):
         if not p.exists():
             return
         carpeta_bak = self.raiz / ".cajos_backups"
         carpeta_bak.mkdir(exist_ok=True)
-        marca = datetime.now().strftime("%Y%m%d_%H%M%S")
+        marca = datetime.now().strftime("%Y%m%d_%H%M%S_%f")
         shutil.copy2(p, carpeta_bak / f"{p.stem}_{marca}{p.suffix}.bak")
 
     def _validar_python(self, p, contenido):
@@ -460,7 +480,7 @@ class Herramientas:
         viejo, eol = self._leer_texto(p) if existia else ("", "\n")
         print(f"  {T['primario']}● {'Write' if existia else 'Create'}({self.relativa(p)}){FIN}")
         agregadas, eliminadas = self.mostrar_diff_claude(viejo, content, self.relativa(p))
-        self.permiso(f"Guardar {self.relativa(p)}")
+        self._permiso_archivo(f"Guardar {self.relativa(p)}", p)
         self._respaldar(p)
         p.parent.mkdir(parents=True, exist_ok=True)
         self._escribir_texto(p, content, eol)
@@ -499,7 +519,7 @@ class Herramientas:
             return error_sintaxis
         print(f"  {T['primario']}● Update({self.relativa(p)}){FIN}")
         agregadas, eliminadas = self.mostrar_diff_claude(viejo, nuevo, self.relativa(p))
-        self.permiso(f"Aplicar el cambio en {self.relativa(p)}")
+        self._permiso_archivo(f"Aplicar el cambio en {self.relativa(p)}", p)
         self._respaldar(p)
         self._escribir_texto(p, nuevo, eol)
         self.registro_turno.append(f"Editado {self.relativa(p)} (+{agregadas} / -{eliminadas} líneas)")
@@ -517,7 +537,7 @@ class Herramientas:
         verbo = "Mover" if mover else "Copiar"
         nombres = f"{self.relativa(origen)} → {self.relativa(destino)}"
         print(f"  {T['primario']}● {verbo}({nombres}){FIN}")
-        self.permiso(f"{verbo} {nombres}")
+        self._permiso_archivo(f"{verbo} {nombres}", *((origen, destino) if mover else (destino,)))
         destino.parent.mkdir(parents=True, exist_ok=True)
         if mover:
             self._respaldar(origen)
@@ -619,7 +639,7 @@ class Herramientas:
                         f"Repositorio: {raiz_real}; rama: {nombre_rama}."
                     )
             # Sin upstream o con commits ahead: intentar publicar HEAD.
-            self.permiso(f"Hacer push de los commits locales de la rama {nombre_rama} a origin")
+            self.permiso(f"Hacer push de los commits locales de la rama {nombre_rama} a origin", forzar=True)
             push = git("push", "-u", "origin", "HEAD", timeout=120)
             if push.returncode != 0:
                 return "ERROR_PUSH: " + ((push.stderr or push.stdout).strip() or "Git push falló sin mensaje.")
@@ -631,7 +651,7 @@ class Herramientas:
         if not message.strip():
             return "CAMBIOS_DETECTADOS: Hay cambios, pero falta el mensaje de commit."
 
-        self.permiso(f"Hacer commit de {len(lineas_estado)} entradas y push de la rama {nombre_rama}")
+        self.permiso(f"Hacer commit de {len(lineas_estado)} entradas y push de la rama {nombre_rama}", forzar=True)
 
         agregar = git("add", "-A")
         if agregar.returncode != 0:
@@ -641,7 +661,8 @@ class Herramientas:
         preparados = salida(git("diff", "--cached", "--name-only")).splitlines()
         sensibles = [n for n in preparados if es_sensible(n)]
         if sensibles:
-            git("rm", "--cached", "-q", "--ignore-unmatch", "--", *sensibles)
+            # Solo se sacan del commit: `git rm --cached` borraría del repositorio los que ya estaban versionados.
+            git("reset", "-q", "--", *sensibles)
             self.registro_turno.append("Excluidos del commit por sensibles: " + ", ".join(sensibles))
 
         # Revalidar tras staging para evitar decir que se hizo commit si no hay nada staged.
@@ -687,7 +708,7 @@ class Herramientas:
             self.permiso("Ejecutar este comando", forzar=True)
         with Temporizador(f"Ejecutando: {command[:40]}") as t:
             try:
-                r = subprocess.run(command, shell=True, cwd=self.raiz, capture_output=True, timeout=120,
+                r = subprocess.run(command, shell=True, cwd=self.raiz, env=_entorno(), capture_output=True, timeout=120,
                                    text=True, encoding="utf-8", errors="replace")
             except subprocess.TimeoutExpired:
                 print(f"  {T['error']}✗ Tiempo agotado (>120s){FIN}")
@@ -728,8 +749,8 @@ class Herramientas:
         print(f"  {T['primario']}● Verificando({NEGRITA}{cmd}{FIN}{T['primario']}){FIN}")
         try:
             with Temporizador("Verificando cambios"):
-                r = subprocess.run(cmd, shell=True, cwd=self.raiz, capture_output=True, timeout=TIMEOUT_VERIFICAR,
-                                   text=True, encoding="utf-8", errors="replace")
+                r = subprocess.run(cmd, shell=True, cwd=self.raiz, env=_entorno(), capture_output=True,
+                                   timeout=TIMEOUT_VERIFICAR, text=True, encoding="utf-8", errors="replace")
         except subprocess.TimeoutExpired:
             print(f"  {T['error']}  ⎿ La verificación tardó más de {TIMEOUT_VERIFICAR}s{FIN}")
             return f"ERROR: la verificación tardó más de {TIMEOUT_VERIFICAR} s."

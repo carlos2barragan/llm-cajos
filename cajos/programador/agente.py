@@ -5,7 +5,7 @@ import time
 from pathlib import Path
 
 from .herramientas import (
-    ESQUEMAS, SUELTA, OperacionCancelada, extraer_llamadas, recortar,
+    ESQUEMAS, SUELTA, OperacionCancelada, extraer_llamadas, recortar, redactar_secretos,
 )
 from .interfaz import FIN, NEGRITA, T, Temporizador
 from .proveedores import ErrorProveedor
@@ -315,6 +315,8 @@ class Agente:
         resumen = self.h.resumen_git()
         if not resumen.strip():
             return por_defecto
+        if self.h.redactar:
+            resumen = redactar_secretos(resumen)
         pedido = [
             {"role": "system", "content": "Escribes mensajes de commit en español con formato Conventional Commits "
                                            "(feat, fix, refactor, docs, chore, test). Responde SOLO con una línea de "
