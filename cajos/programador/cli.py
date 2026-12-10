@@ -12,6 +12,7 @@ os.environ["TORCH_LOGS"] = "-all"
 
 from .agente import MAX_TOKENS_RESPUESTA, Agente  # noqa: E402
 from .arranque import _es_ollama, configurar_nube, descripcion_activa, elegir_modelo, preparar_enrutador  # noqa: E402
+from .habilidades import cargar_habilidades, guia_de_comando  # noqa: E402
 from .herramientas import ESQUEMAS, Herramientas  # noqa: E402
 from .interfaz import (  # noqa: E402
     FIN, NEGRITA, T, confirmar_pantano_y_tema, elegir_opcion, recordar_tema,
@@ -72,6 +73,20 @@ def comando_recordar(raiz, nota):
     if "## Notas aprendidas" not in actual:
         actual = actual.rstrip("\n") + "\n\n## Notas aprendidas\n"
     f.write_text(actual.rstrip("\n") + f"\n- {nota.strip()}\n", encoding="utf-8")
+
+
+def atender_extension(agente, raiz, texto):
+    """/skills y /nombre-de-skill. Devuelve False si el texto no es ninguna extensión."""
+    if texto in ("/skills", "/habilidades"):
+        print(f"  {T['primario']}{NEGRITA}Skills{FIN} {T['tenue']}(crea más con /crear-skill){FIN}")
+        for h in cargar_habilidades(raiz).values():
+            print(f"    {T['acento']}/{h.nombre}{FIN} {T['tenue']}({h.origen}) {h.descripcion[:90]}{FIN}")
+        return True
+    guia = guia_de_comando(raiz, texto)
+    if guia is None:
+        return False
+    agente.turno(texto, guia=guia)
+    return True
 
 
 def main():
@@ -215,12 +230,14 @@ def main():
             continue
         if texto in ("/ayuda", "/help"):
             print(f"  {T['tenue']}Comandos: /modelo, /modo, /nube, /consumo, /tema, /nuevo, /recordar, /estado, /apagar, /salir{FIN}")
+            print(f"  {T['tenue']}/skills lista las skills; /nombre argumentos lanza una (ej. /depurar el login falla).{FIN}")
             print(f"  {T['tenue']}Empieza un mensaje con ! para que ese turno lo resuelva la nube (ej. !refactoriza el servidor).{FIN}")
             print(f"  {T['tenue']}Verificación automática: crea .cajos.json en tu proyecto con {{\"verificar\": \"comando de tests\"}}.{FIN}")
             continue
         if texto:
             try:
-                agente.turno(texto)
+                if not atender_extension(agente, raiz, texto):
+                    agente.turno(texto)
             except KeyboardInterrupt:
                 print(f"\n  {T['aviso']}(interrumpido){FIN}")
     print(f"  {T['tenue']}🐸 Hasta luego.{FIN}")

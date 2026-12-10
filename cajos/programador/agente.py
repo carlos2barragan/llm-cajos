@@ -7,6 +7,7 @@ from pathlib import Path
 from .herramientas import (
     ESQUEMAS, SUELTA, OperacionCancelada, extraer_llamadas, recortar, redactar_secretos,
 )
+from .habilidades import cargar_habilidades, indice
 from .interfaz import FIN, NEGRITA, T, Temporizador
 from .proveedores import ErrorProveedor
 from .registro import registrar_consumo
@@ -171,6 +172,8 @@ GUIA_MEJORA = (
     "\n[INSTRUCCIÓN: Es una MEJORA del proyecto. 1) Llama project_overview y lee los archivos clave con read_file. "
     "2) Elige los cambios de mayor impacto y menor riesgo y aplícalos uno a uno con edit_file, comprobando que las pruebas siguen "
     "pasando tras cada uno. 3) Termina diciendo qué cambiaste, qué verificaste y qué queda pendiente.]")
+# Resultados que se conservan enteros al compactar: perderlos obliga a repetir el trabajo.
+CONSERVAR = ("PROYECTO:", "SKILL ")
 MIN_INSPECCION = 4   # llamadas a herramientas mínimas antes de opinar sobre un proyecto entero
 MAX_INSPECCION_REVISION = 10   # a partir de aquí (o con el contexto al 60 %) se obliga a escribir el informe
 CIERRE_REVISION = ("Ya tienes información suficiente y el contexto es limitado. Escribe AHORA el informe final usando solo lo que has "
@@ -236,6 +239,9 @@ class Agente:
     def reiniciar(self):
         listado = recortar(self.h.list_dir("."), 1500)
         sistema = SISTEMA.format(raiz=self.h.raiz, listado=listado) + leer_memoria(self.h.raiz)
+        skills = indice(cargar_habilidades(self.h.raiz))
+        if skills:
+            sistema += "\n\nSkills disponibles (cárgala con usar_habilidad cuando la tarea encaje):\n" + skills
         try:
             mapa = self.h.repo_map(".", 2500)
         except Exception:
@@ -250,12 +256,12 @@ class Agente:
         """Recorta resultados viejos de herramientas y, si aun así no cabe, olvida los turnos más antiguos."""
         if len(self.mensajes) > 18:
             for m in self.mensajes[1:-8]:
-                if m["role"] == "tool" and len(m["content"]) > 600 and not m["content"].startswith("PROYECTO:"):
+                if m["role"] == "tool" and len(m["content"]) > 600 and not m["content"].startswith(CONSERVAR):
                     m["content"] = m["content"][:500] + "\n… (resultado antiguo compactado)"
         ctx = self._contar_tokens_mensajes(self.mensajes)
         if ctx > 0.7 * self.limite_contexto:
             for m in self.mensajes[1:-4]:
-                if m["role"] == "tool" and len(m["content"]) > 300 and not m["content"].startswith("PROYECTO:"):
+                if m["role"] == "tool" and len(m["content"]) > 300 and not m["content"].startswith(CONSERVAR):
                     m["content"] = m["content"][:250] + "\n… (compactado)"
             ctx = self._contar_tokens_mensajes(self.mensajes)
         while ctx > 0.9 * self.limite_contexto:
@@ -375,7 +381,8 @@ class Agente:
 
     # ------------------------------------------------------------ un turno de conversación
 
-    def turno(self, texto):
+    def turno(self, texto, guia=None):
+        """Un turno completo. `guia` son instrucciones ya elegidas (una skill): sustituyen a las muletas."""
         forzar_nube = False
         if self.enr is not None:
             if texto.startswith("!"):
@@ -393,7 +400,10 @@ class Agente:
         self.h.limpiar_registro_turno()
         if self._turno_git_directo(texto):
             return ""
-        orden = enriquecer_orden(texto) if self._usa_muletas() else texto
+        if guia is not None:
+            orden = f"{texto}\n\n{guia}" if guia else texto
+        else:
+            orden = enriquecer_orden(texto) if self._usa_muletas() else texto
         requiere_herramienta = "[INSTRUCCIÓN" in orden
         uso_herramienta = False
         exigir_inspeccion = bool(REVISION_PROYECTO.search(texto))   # revisar un proyecto sin leerlo no vale

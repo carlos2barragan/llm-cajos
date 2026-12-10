@@ -14,6 +14,8 @@ from cajos.programador.agente import (
     CIERRE_REVISION, MAX_INSPECCION_REVISION, MIN_INSPECCION, Agente, ImpresorEnVivo, enriquecer_orden,
 )
 from cajos.programador.arranque import elegir_instalado
+from cajos.programador.cli import atender_extension
+from cajos.programador.habilidades import cargar_habilidades, guia_de_comando
 from cajos.programador.herramientas import Herramientas, OperacionCancelada, es_configuracion, extraer_llamadas
 
 
@@ -499,6 +501,80 @@ class EnrutadorFalso:
     def generar(self, mensajes, herramientas=None, max_tokens=0):
         self.vistos.append(mensajes)
         yield ("texto", "feat: algo")
+
+
+def crear_skill(base, nombre, cabecera, cuerpo):
+    carpeta = Path(base, ".cajos", "skills", nombre)
+    carpeta.mkdir(parents=True)
+    (carpeta / "SKILL.md").write_text(f"---\n{cabecera}\n---\n{cuerpo}\n", encoding="utf-8")
+
+
+class TestHabilidades(unittest.TestCase):
+    def setUp(self):
+        from unittest import mock
+        self.tmp = tempfile.TemporaryDirectory()
+        self.raiz = Path(self.tmp.name, "proyecto")
+        self.casa = Path(self.tmp.name, "casa")
+        self.raiz.mkdir()
+        self.casa.mkdir()
+        self.parche = mock.patch("pathlib.Path.home", return_value=self.casa)
+        self.parche.start()
+
+    def tearDown(self):
+        self.parche.stop()
+        self.tmp.cleanup()
+
+    def test_incluidas_usuario_y_proyecto_con_prioridad(self):
+        crear_skill(self.casa, "saludar", "name: saludar\ndescription: del usuario", "hola usuario")
+        crear_skill(self.casa, "otra", "description: >\n  en varias\n  líneas", "x")
+        crear_skill(self.raiz, "saludar", 'name: saludar\ndescription: "del proyecto"', "hola proyecto")
+        crear_skill(self.raiz, "Mal Nombre", "description: x", "x")
+        crear_skill(self.raiz, "ayuda", "description: pisa un comando", "x")
+        skills = cargar_habilidades(self.raiz)
+        for incluida in ("crear-skill", "depurar", "pruebas", "documentar"):
+            self.assertEqual(skills[incluida].origen, "incluida")
+            self.assertTrue(skills[incluida].descripcion)
+        self.assertEqual((skills["saludar"].descripcion, skills["saludar"].origen), ("del proyecto", "proyecto"))
+        self.assertEqual(skills["otra"].descripcion, "en varias líneas")
+        self.assertNotIn("mal nombre", skills)
+        self.assertNotIn("ayuda", skills)
+
+    def test_el_modelo_las_ve_y_las_carga(self):
+        crear_skill(self.raiz, "saludar", "description: saluda al equipo", "Di hola.")
+        h = Herramientas(self.raiz)
+        agente = Agente(lambda m: iter([""]), h)
+        self.assertIn("- saludar: saluda al equipo", agente.mensajes[0]["content"])
+        self.assertIn("Di hola.", h.ejecutar("usar_habilidad", {"nombre": "saludar"}))
+        self.assertIn("saludar", h.ejecutar("usar_habilidad", {"nombre": "no-existe"}))
+
+    def test_comando_con_barra(self):
+        crear_skill(self.raiz, "saludar", "description: s", "Saluda a $ARGUMENTS ya.")
+        crear_skill(self.raiz, "fija", "description: f", "Haz algo.")
+        self.assertIn("Saluda a Ana ya.", guia_de_comando(self.raiz, "/saludar Ana"))
+        self.assertIn("Argumentos: con tests", guia_de_comando(self.raiz, "/fija con tests"))
+        self.assertIsNone(guia_de_comando(self.raiz, "/no-existe"))
+        self.assertIsNone(guia_de_comando(self.raiz, "saludar"))
+
+    def test_lanzar_una_skill_envia_sus_instrucciones_sin_muletas(self):
+        vistos = []
+        agente = Agente(lambda m: vistos.append(list(m)) or iter(["Hecho."]), Herramientas(self.raiz))
+        with silencio():
+            agente.turno("/saludar crea un saludo", guia="GUIA DE LA SKILL")
+        self.assertEqual(vistos[0][-1]["content"], "/saludar crea un saludo\n\nGUIA DE LA SKILL")
+
+    def test_cli_lista_y_lanza_skills(self):
+        crear_skill(self.raiz, "saludar", "description: saluda", "Di hola.")
+        turnos = []
+        agente = Agente(lambda m: iter([""]), Herramientas(self.raiz))
+        agente.turno = lambda texto, guia=None: turnos.append((texto, guia))
+        salida = StringIO()
+        with redirect_stdout(salida):
+            self.assertTrue(atender_extension(agente, self.raiz, "/skills"))
+            self.assertTrue(atender_extension(agente, self.raiz, "/saludar"))
+            self.assertFalse(atender_extension(agente, self.raiz, "hola"))
+            self.assertFalse(atender_extension(agente, self.raiz, "/no-existe"))
+        self.assertIn("/saludar", salida.getvalue())
+        self.assertIn("Di hola.", turnos[0][1])
 
 
 if __name__ == "__main__":

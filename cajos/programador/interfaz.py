@@ -9,7 +9,7 @@ from pathlib import Path
 
 os.system("")   # activa los colores ANSI en la consola de Windows
 NEGRITA, FIN = "\033[1m", "\033[0m"
-AYUDA_COMANDOS = "/modelo · /modo · /nube · /consumo · /tema · /nuevo · /apagar · /salir   ·   !texto = usar la nube"
+AYUDA_COMANDOS = "/ayuda · /skills · /modelo · /modo · /nube · /consumo · /tema · /nuevo · /apagar · /salir   ·   !texto = usar la nube"
 
 
 # ---------------------------------------------------------------- sistema de temas (Oscuro / Claro / Violeta)
