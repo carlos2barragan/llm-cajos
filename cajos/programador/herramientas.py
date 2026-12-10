@@ -99,7 +99,7 @@ def _entorno():
 
 def es_configuracion(relativa):
     """Archivos que deciden qué se ejecuta o qué instruye al agente: modificarlos pregunta siempre."""
-    partes = [p.lower().rstrip(". ") for p in Path(relativa).parts]
+    partes = [p.split(":")[0].lower().rstrip(". ") for p in Path(relativa).parts]   # ":" = flujos de NTFS
     return any(p in (".git", ".cajos") for p in partes) or bool(partes) and partes[-1] in (".cajos.json", "cajos.md")
 
 
@@ -283,7 +283,10 @@ class Herramientas:
         carpeta_bak = self.raiz / ".cajos_backups"
         carpeta_bak.mkdir(exist_ok=True)
         marca = datetime.now().strftime("%Y%m%d_%H%M%S_%f")
-        shutil.copy2(p, carpeta_bak / f"{p.stem}_{marca}{p.suffix}.bak")
+        destino, n = carpeta_bak / f"{p.stem}_{marca}{p.suffix}.bak", 1
+        while destino.exists():   # el reloj de Windows es poco fino: dos escrituras pueden caer en la misma marca
+            destino, n = carpeta_bak / f"{p.stem}_{marca}_{n}{p.suffix}.bak", n + 1
+        shutil.copy2(p, destino)
 
     def _validar_python(self, p, contenido):
         if p.suffix != ".py":

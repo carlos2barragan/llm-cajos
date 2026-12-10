@@ -14,7 +14,7 @@ from cajos.programador.agente import (
     CIERRE_REVISION, MAX_INSPECCION_REVISION, MIN_INSPECCION, Agente, ImpresorEnVivo, enriquecer_orden,
 )
 from cajos.programador.arranque import elegir_instalado
-from cajos.programador.herramientas import Herramientas, OperacionCancelada, extraer_llamadas
+from cajos.programador.herramientas import Herramientas, OperacionCancelada, es_configuracion, extraer_llamadas
 
 
 def silencio():
@@ -448,6 +448,7 @@ class TestSeguridad(unittest.TestCase):
 
     def test_la_configuracion_de_cajos_pregunta_siempre(self):
         self.h.aprobar_todo = True
+        self.assertTrue(es_configuracion(".cajos.json::$DATA"))
         for ruta in (".cajos.json", "CAJOS.md", ".cajos/skills/x/SKILL.md", ".git/hooks/pre-commit"):
             with self.subTest(ruta=ruta), silencio(), self.assertRaises(OperacionCancelada):
                 self.h.write_file(ruta, "x\n")
@@ -461,9 +462,12 @@ class TestSeguridad(unittest.TestCase):
         self.assertEqual(len(self.preguntas), 6)
 
     def test_copias_de_seguridad_no_se_pisan(self):
+        from unittest import mock
         (self.raiz / "a.txt").write_text("1\n", encoding="utf-8")
         self.respuesta = "t"
-        with silencio():
+        reloj = mock.patch("cajos.programador.herramientas.datetime")
+        with silencio(), reloj as parado:
+            parado.now.return_value.strftime.return_value = "20260101_000000_000000"
             self.h.write_file("a.txt", "2\n")
             self.h.write_file("a.txt", "3\n")
         copias = sorted(p.read_text(encoding="utf-8") for p in (self.raiz / ".cajos_backups").iterdir())
