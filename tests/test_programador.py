@@ -1,18 +1,30 @@
 # Tests de cajos.programador sin cargar ningún modelo: las herramientas, el permiso,
 # la lectura de <tool_call> y el bucle agente con un "modelo" falso.
 # Uso (desde la raíz del repo):  python -m unittest discover -s tests -t .
+import json
+import os
 import re
+import subprocess
+import sys
 import tempfile
+import time
 import unittest
 from contextlib import redirect_stdout
 from io import StringIO
+from unittest import mock
 from pathlib import Path
 
 from cajos.programador.agente import (
     CIERRE_REVISION, MAX_INSPECCION_REVISION, MIN_INSPECCION, Agente, ImpresorEnVivo, enriquecer_orden,
 )
 from cajos.programador.arranque import elegir_instalado
-from cajos.programador.herramientas import Herramientas, OperacionCancelada, extraer_llamadas
+from cajos.programador.cli import atender_extension
+from cajos.programador.habilidades import cargar_habilidades, guia_de_comando
+from cajos.programador.herramientas import Herramientas, OperacionCancelada, es_configuracion, extraer_llamadas
+from cajos.programador.proveedores import ProveedorOpenAI
+from cajos.programador.vision_proyecto import detectar_pruebas
+from scripts.evaluar_agente import HerramientasDePrueba
+from scripts.observar_agente import copiar
 
 
 def silencio():
@@ -384,6 +396,650 @@ class TestRevisionDeProyecto(unittest.TestCase):
             with silencio():
                 respuesta = agente.turno("¿qué hay en esta carpeta?")
         self.assertEqual(respuesta, "Aquí está el resultado.")
+
+
+class TestSeguridad(unittest.TestCase):
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        self.raiz = Path(self.tmp.name, "repo")
+        self.raiz.mkdir()
+        self.preguntas = []
+        self.respuesta = "n"
+        self.h = Herramientas(self.raiz, preguntar=lambda p: self.preguntas.append(p) or self.respuesta)
+
+    def tearDown(self):
+        self.tmp.cleanup()
+
+    def _git(self, *args, cwd=None):
+        return subprocess.run(["git", *args], cwd=cwd or self.raiz, capture_output=True, text=True, check=True).stdout
+
+    def _repo_con_remoto(self):
+        remoto = Path(self.tmp.name, "remoto.git")
+        self._git("init", "-q", "--bare", str(remoto))
+        self._git("init", "-q")
+        self._git("config", "user.email", "t@t")
+        self._git("config", "user.name", "t")
+        (self.raiz / "credentials.json").write_text("{}\n", encoding="utf-8")
+        self._git("add", "-A")
+        self._git("commit", "-qm", "base")
+        self._git("remote", "add", "origin", str(remoto))
+
+    def test_git_sync_no_borra_del_repo_un_sensible_ya_versionado(self):
+        self._repo_con_remoto()
+        (self.raiz / "credentials.json").write_text('{"a": 1}\n', encoding="utf-8")
+        (self.raiz / ".env").write_text("A=1\n", encoding="utf-8")
+        (self.raiz / "app.py").write_text("x = 1\n", encoding="utf-8")
+        self.respuesta = "s"
+        with silencio():
+            r = self.h.git_sync("feat: app")
+        self.assertIn("COMMIT_Y_PUSH_OK", r)
+        self.assertEqual(self._git("ls-files").split(), ["app.py", "credentials.json"])
+        self.assertEqual(self._git("show", "HEAD:credentials.json"), "{}\n")
+        self.assertTrue((self.raiz / ".env").exists())
+
+    def test_git_sync_pregunta_aunque_la_sesion_este_aprobada(self):
+        self._repo_con_remoto()
+        (self.raiz / "app.py").write_text("x = 1\n", encoding="utf-8")
+        self.h.aprobar_todo = True
+        with silencio(), self.assertRaises(OperacionCancelada):
+            self.h.git_sync("feat: app")
+        self.assertEqual(len(self.preguntas), 1)
+        self.assertEqual(self._git("log", "--format=%s").split(), ["base"])
+
+    def test_comandos_que_cambian_cosas_piden_permiso(self):
+        for comando in ("git status & echo x > a.txt", "python -m pytest & echo x", "git branch -D rama",
+                        "git diff --output=a.txt", "git log --output a.txt", "git status\necho x"):
+            with self.subTest(comando=comando), silencio(), self.assertRaises(OperacionCancelada):
+                self.h.run_command(comando)
+        with silencio():
+            for comando in ("git status", "git branch -vv", "git diff --stat && git log -1"):
+                self.h.run_command(comando)
+        self.assertEqual(len(self.preguntas), 6)
+
+    def test_la_configuracion_de_cajos_pregunta_siempre(self):
+        self.h.aprobar_todo = True
+        self.assertTrue(es_configuracion(".cajos.json::$DATA"))
+        for ruta in (".cajos.json", "CAJOS.md", ".cajos/skills/x/SKILL.md", ".git/hooks/pre-commit"):
+            with self.subTest(ruta=ruta), silencio(), self.assertRaises(OperacionCancelada):
+                self.h.write_file(ruta, "x\n")
+            self.assertFalse((self.raiz / ruta).exists())
+        (self.raiz / "a.txt").write_text("x\n", encoding="utf-8")
+        for metodo in (self.h.copy_file, self.h.move_file):
+            with silencio(), self.assertRaises(OperacionCancelada):
+                metodo("a.txt", ".cajos.json")
+        with silencio():
+            self.h.write_file("normal.txt", "x\n")   # el resto sigue aprobado
+        self.assertEqual(len(self.preguntas), 6)
+
+    def test_copias_de_seguridad_no_se_pisan(self):
+        from unittest import mock
+        (self.raiz / "a.txt").write_text("1\n", encoding="utf-8")
+        self.respuesta = "t"
+        reloj = mock.patch("cajos.programador.herramientas.datetime")
+        with silencio(), reloj as parado:
+            parado.now.return_value.strftime.return_value = "20260101_000000_000000"
+            self.h.write_file("a.txt", "2\n")
+            self.h.write_file("a.txt", "3\n")
+        copias = sorted(p.read_text(encoding="utf-8") for p in (self.raiz / ".cajos_backups").iterdir())
+        self.assertEqual(copias, ["1\n", "2\n"])
+
+    def test_las_pruebas_corren_aunque_python_no_este_en_el_path(self):
+        from unittest import mock
+        with mock.patch.dict(os.environ, {"PATH": ""}), silencio():
+            self.respuesta = "s"
+            r = self.h.run_command('python -c "print(7)"')
+        self.assertIn("ÉXITO", r)
+
+    def test_el_diff_para_el_commit_oculta_claves(self):
+        clave = "sk-" + "a" * 30
+        self.h.resumen_git = lambda: "+TOKEN = '%s'" % clave
+        vistos = []
+        agente = Agente(lambda m: iter([""]), self.h)
+        agente.enr = EnrutadorFalso(vistos)
+        self.h.redactar = True
+        with silencio():
+            agente._mensaje_commit()
+        self.assertNotIn(clave, vistos[0][-1]["content"])
+
+
+class EnrutadorFalso:
+    def __init__(self, vistos):
+        self.vistos = vistos
+
+    def generar(self, mensajes, herramientas=None, max_tokens=0):
+        self.vistos.append(mensajes)
+        yield ("texto", "feat: algo")
+
+
+def crear_skill(base, nombre, cabecera, cuerpo):
+    carpeta = Path(base, ".cajos", "skills", nombre)
+    carpeta.mkdir(parents=True)
+    (carpeta / "SKILL.md").write_text(f"---\n{cabecera}\n---\n{cuerpo}\n", encoding="utf-8")
+
+
+class TestHabilidades(unittest.TestCase):
+    def setUp(self):
+        from unittest import mock
+        self.tmp = tempfile.TemporaryDirectory()
+        self.raiz = Path(self.tmp.name, "proyecto")
+        self.casa = Path(self.tmp.name, "casa")
+        self.raiz.mkdir()
+        self.casa.mkdir()
+        self.parche = mock.patch("pathlib.Path.home", return_value=self.casa)
+        self.parche.start()
+
+    def tearDown(self):
+        self.parche.stop()
+        self.tmp.cleanup()
+
+    def test_incluidas_usuario_y_proyecto_con_prioridad(self):
+        crear_skill(self.casa, "saludar", "name: saludar\ndescription: del usuario", "hola usuario")
+        crear_skill(self.casa, "otra", "description: >\n  en varias\n  líneas", "x")
+        crear_skill(self.raiz, "saludar", 'name: saludar\ndescription: "del proyecto"', "hola proyecto")
+        crear_skill(self.raiz, "Mal Nombre", "description: x", "x")
+        crear_skill(self.raiz, "ayuda", "description: pisa un comando", "x")
+        skills = cargar_habilidades(self.raiz)
+        for incluida in ("crear-skill", "depurar", "pruebas", "documentar"):
+            self.assertEqual(skills[incluida].origen, "incluida")
+            self.assertTrue(skills[incluida].descripcion)
+        self.assertEqual((skills["saludar"].descripcion, skills["saludar"].origen), ("del proyecto", "proyecto"))
+        self.assertEqual(skills["otra"].descripcion, "en varias líneas")
+        self.assertNotIn("mal nombre", skills)
+        self.assertNotIn("ayuda", skills)
+
+    def test_el_modelo_las_ve_y_las_carga(self):
+        crear_skill(self.raiz, "saludar", "description: saluda al equipo", "Di hola.")
+        h = Herramientas(self.raiz)
+        agente = Agente(lambda m: iter([""]), h)
+        self.assertIn("- saludar: saluda al equipo", agente.mensajes[0]["content"])
+        self.assertIn("Di hola.", h.ejecutar("usar_habilidad", {"nombre": "saludar"}))
+        self.assertIn("saludar", h.ejecutar("usar_habilidad", {"nombre": "no-existe"}))
+
+    def test_comando_con_barra(self):
+        crear_skill(self.raiz, "saludar", "description: s", "Saluda a $ARGUMENTS ya.")
+        crear_skill(self.raiz, "fija", "description: f", "Haz algo.")
+        self.assertIn("Saluda a Ana ya.", guia_de_comando(self.raiz, "/saludar Ana"))
+        self.assertIn("Argumentos: con tests", guia_de_comando(self.raiz, "/fija con tests"))
+        self.assertIsNone(guia_de_comando(self.raiz, "/no-existe"))
+        self.assertIsNone(guia_de_comando(self.raiz, "saludar"))
+
+    def test_lanzar_una_skill_envia_sus_instrucciones_sin_muletas(self):
+        vistos = []
+        agente = Agente(lambda m: vistos.append(list(m)) or iter(["Hecho."]), Herramientas(self.raiz))
+        with silencio():
+            agente.turno("/saludar crea un saludo", guia="GUIA DE LA SKILL")
+        self.assertEqual(vistos[0][-1]["content"], "/saludar crea un saludo\n\nGUIA DE LA SKILL")
+
+    def test_cli_lista_y_lanza_skills(self):
+        crear_skill(self.raiz, "saludar", "description: saluda", "Di hola.")
+        turnos = []
+        agente = Agente(lambda m: iter([""]), Herramientas(self.raiz))
+        agente.turno = lambda texto, guia=None: turnos.append((texto, guia))
+        salida = StringIO()
+        with redirect_stdout(salida):
+            self.assertTrue(atender_extension(agente, self.raiz, "/skills"))
+            self.assertTrue(atender_extension(agente, self.raiz, "/saludar"))
+            self.assertFalse(atender_extension(agente, self.raiz, "hola"))
+            self.assertFalse(atender_extension(agente, self.raiz, "/no-existe"))
+        self.assertIn("/saludar", salida.getvalue())
+        self.assertIn("Di hola.", turnos[0][1])
+
+
+class TestTareasYMemoria(unittest.TestCase):
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        self.raiz = Path(self.tmp.name)
+        self.preguntas = []
+        self.respuesta = "s"
+        self.h = Herramientas(self.raiz, preguntar=lambda p: self.preguntas.append(p) or self.respuesta)
+        self.agente = Agente(lambda m: iter([""]), self.h)
+
+    def tearDown(self):
+        self.tmp.cleanup()
+
+    def test_lista_de_tareas(self):
+        salida = StringIO()
+        with redirect_stdout(salida):
+            r = self.h.ejecutar("actualizar_tareas", {"tareas": "[x] leer\n[>] cambiar\n- probar\n\n"})
+        self.assertEqual(r, "TAREAS:\n[x] leer\n[>] cambiar\n[ ] probar\n(1 de 3 hechas)")
+        self.assertIn("☒ leer", sin_ansi(salida.getvalue()))
+        self.assertEqual(self.h.tareas, [("x", "leer"), (">", "cambiar"), (" ", "probar")])
+        with silencio():
+            self.assertIn("(0 de 2 hechas)", self.h.ejecutar("actualizar_tareas", {"tareas": ["a", "b"]}))
+        self.assertIn("Error", self.h.ejecutar("actualizar_tareas", {"tareas": "  "}))
+        self.agente.reiniciar()
+        self.assertEqual(self.h.tareas, [])
+
+    def test_recordar_pregunta_siempre_y_entra_en_el_prompt(self):
+        self.h.aprobar_todo = True
+        with silencio():
+            r = self.h.ejecutar("recordar", {"nota": "usar tabs\n en Go"})
+            self.h.ejecutar("recordar", {"nota": "usar tabs en Go"})   # repetida: no se duplica
+        self.assertIn("Anotado", r)
+        self.assertEqual(len(self.preguntas), 1)
+        texto = (self.raiz / "CAJOS.md").read_text(encoding="utf-8")
+        self.assertEqual(texto.count("- usar tabs en Go"), 1)
+        self.agente.reiniciar()
+        self.assertIn("usar tabs en Go", self.agente.mensajes[0]["content"])
+
+    def test_recordar_rechazado_o_con_secretos_no_escribe(self):
+        self.assertIn("Error", self.h.ejecutar("recordar", {"nota": "la clave es sk-" + "a" * 30}))
+        self.respuesta = "n"
+        with silencio(), self.assertRaises(OperacionCancelada):
+            self.h.recordar("algo")
+        self.assertFalse((self.raiz / "CAJOS.md").exists())
+
+    def test_las_notas_no_se_pierden_si_cajos_md_es_largo(self):
+        (self.raiz / "CAJOS.md").write_text("# Reglas\n" + "regla larga.\n" * 500, encoding="utf-8")
+        with silencio():
+            self.h.recordar("nota-que-importa")
+        self.agente.reiniciar()
+        sistema = self.agente.mensajes[0]["content"]
+        self.assertIn("nota-que-importa", sistema)
+        self.assertIn("# Reglas", sistema)
+
+
+class TestSubagente(unittest.TestCase):
+    def test_investiga_con_contexto_limpio_y_sin_poder_modificar(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            Path(tmp, "app.py").write_text("x = 1\n", encoding="utf-8")
+            guion = iter([
+                ['<tool_call>{"name": "delegar", "arguments": {"tarea": "mira app.py"}}</tool_call>'],
+                ['<tool_call>{"name": "write_file", "arguments": {"path": "nuevo.txt", "content": "x"}}</tool_call>'],
+                ['<tool_call>{"name": "read_file", "arguments": {"path": "app.py"}}</tool_call>'],
+                ["app.py:1 define x."],
+                ["El subagente dice que app.py define x."],
+            ])
+            vistos = []
+
+            def generar(mensajes):
+                vistos.append(list(mensajes))
+                return next(guion)
+
+            h = Herramientas(tmp, preguntar=lambda p: "s")
+            agente = Agente(generar, h)
+            with silencio():
+                respuesta = agente.turno("¿qué hay en app.py? SECRETO-DEL-PADRE")
+            self.assertFalse(Path(tmp, "nuevo.txt").exists())
+        self.assertEqual(respuesta, "El subagente dice que app.py define x.")
+        self.assertEqual([m["role"] for m in vistos[1]], ["system", "user"])
+        self.assertEqual(vistos[1][1]["content"], "mira app.py")           # contexto limpio y sin muletas
+        self.assertIn("solo lectura", vistos[1][0]["content"])
+        self.assertIn("no está disponible", vistos[2][-1]["content"])       # no pudo escribir
+        self.assertEqual(vistos[4][-1]["content"], "INFORME DEL SUBAGENTE:\napp.py:1 define x.")
+        self.assertGreater(agente.total_salida, 0)
+
+    def test_el_subagente_solo_ofrece_herramientas_de_lectura(self):
+        vistos = []
+
+        class Enr:
+            modo, escalado, forzar_nube, ultimo = "local", False, False, None
+
+            def activo(self):
+                return type("P", (), {"contexto": 8000, "muletas": True})()
+
+            def generar(self, mensajes, herramientas=None, max_tokens=0):
+                vistos.append([e["function"]["name"] for e in herramientas])
+                if len(vistos) == 1:
+                    yield ("llamada", {"id": "1", "name": "delegar", "arguments": {"tarea": "busca"}})
+                else:
+                    yield ("texto", "listo")
+
+        with tempfile.TemporaryDirectory() as tmp:
+            enr = Enr()
+            agente = Agente(herramientas=Herramientas(tmp), enrutador=enr)
+            enr.forzar_nube = True
+            with silencio():
+                agente._delegar("otra")
+            self.assertTrue(enr.forzar_nube)   # delegar no deshace la elección del turno principal
+            vistos.clear()
+            with silencio():
+                agente.turno("investiga")
+        self.assertIn("delegar", vistos[0])
+        self.assertEqual(vistos[1], ["read_file", "list_dir", "repo_map", "search"])
+
+
+class TestCorreccionesDeVerificacion(unittest.TestCase):
+    setUp = TestSeguridad.setUp
+    tearDown = TestSeguridad.tearDown
+    _git = TestSeguridad._git
+    _repo_con_remoto = TestSeguridad._repo_con_remoto
+
+    def test_dejar_de_versionar_un_sensible_si_se_sube(self):
+        self._repo_con_remoto()
+        self._git("rm", "-q", "--cached", "credentials.json")
+        (self.raiz / ".gitignore").write_text("credentials.json\n", encoding="utf-8")
+        self.respuesta = "s"
+        with silencio():
+            r = self.h.git_sync("chore: deja de versionar las credenciales")
+        self.assertIn("COMMIT_Y_PUSH_OK", r)
+        self.assertEqual(self._git("ls-files").split(), [".gitignore"])
+
+    def test_sensibles_en_subcarpeta_o_con_acentos_no_se_suben(self):
+        self._repo_con_remoto()
+        sub = self.raiz / "sub"
+        sub.mkdir()
+        (sub / ".env").write_text("A=1\n", encoding="utf-8")
+        (sub / "producción.pem").write_text("k\n", encoding="utf-8")
+        (sub / "app.py").write_text("x = 1\n", encoding="utf-8")
+        h = Herramientas(sub, preguntar=lambda p: "s")
+        with silencio():
+            r = h.git_sync("feat: sub")
+        self.assertIn("COMMIT_Y_PUSH_OK", r)
+        self.assertEqual(self._git("ls-files").split(), ["credentials.json", "sub/app.py"])
+
+    def test_output_disfrazado_pide_permiso(self):
+        for comando in ("git log -1 --out^put=.cajos.json", 'git log -1 --out"put"=a.txt', "git diff --outp=a.txt",
+                        "git log -1 --out%NADA%put=a.txt"):
+            with self.subTest(comando=comando), silencio(), self.assertRaises(OperacionCancelada):
+                self.h.run_command(comando)
+
+    def _delegar_y_seguir(self, llamada_del_subagente):
+        guion = iter([['<tool_call>{"name": "delegar", "arguments": {"tarea": "mira"}}</tool_call>'],
+                      llamada_del_subagente,
+                      ['<tool_call>{"name": "write_file", "arguments": {"path": "despues.txt", "content": "x"}}</tool_call>'],
+                      ["fin"]])
+
+        def generar(mensajes):
+            trozos = next(guion)
+            if trozos is None:
+                raise KeyboardInterrupt
+            return iter(trozos)
+
+        self.h.aprobar_todo = True
+        agente = Agente(generar, self.h)
+        with silencio():
+            self.assertEqual(agente.turno("investiga"), "")
+        self.assertFalse((self.raiz / "despues.txt").exists())
+        self.assertEqual(agente.mensajes[-1]["role"], "tool")
+
+    def test_cancelar_dentro_del_subagente_detiene_todo(self):
+        (self.raiz / ".env").write_text("A=1\n", encoding="utf-8")
+        self._delegar_y_seguir(['<tool_call>{"name": "read_file", "arguments": {"path": ".env"}}</tool_call>'])
+
+    def test_ctrl_c_en_el_subagente_detiene_todo(self):
+        self._delegar_y_seguir(None)
+
+    def test_sin_menu_de_consola_solo_un_si_aprueba_lo_forzado(self):
+        from unittest import mock
+        h = Herramientas(self.raiz)
+        for respuesta, aprueba in (("", True), ("1", True), ("s", True), ("n", False), ("no", False), ("2", False),
+                                   ("x", False)):
+            with self.subTest(respuesta=respuesta), silencio(), \
+                    mock.patch("sys.stdin.isatty", return_value=False), mock.patch("builtins.input", return_value=respuesta):
+                if aprueba:
+                    self.assertTrue(h.permiso("Subir", forzar=True))
+                else:
+                    with self.assertRaises(OperacionCancelada):
+                        h.permiso("Subir", forzar=True)
+
+    def test_con_reglas_cortas_las_notas_usan_todo_el_sitio(self):
+        notas = "".join(f"- nota {i:03}\n" for i in range(300))   # unos 3.300 caracteres
+        (self.raiz / "CAJOS.md").write_text("# Reglas\n\n## Notas aprendidas\n" + notas, encoding="utf-8")
+        self.assertIn("nota 100", Agente(lambda m: iter([""]), self.h).mensajes[0]["content"])
+
+
+class TestProgramaMejor(unittest.TestCase):
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        self.raiz = Path(self.tmp.name)
+        self.h = Herramientas(self.raiz, preguntar=lambda _: "s")
+
+    def tearDown(self):
+        self.tmp.cleanup()
+
+    def test_las_herramientas_no_revientan_con_la_salida_en_cp1252(self):
+        (self.raiz / "a.py").write_text("x = 1\n", encoding="utf-8")
+        codigo = ("from cajos.programador.herramientas import Herramientas;"
+                  f"print(Herramientas(r'{self.raiz}').ejecutar('read_file', {{'path': 'a.py'}}).splitlines()[0])")
+        r = subprocess.run([sys.executable, "-c", codigo], capture_output=True, cwd=Path(__file__).parents[1],
+                           env={**os.environ, "PYTHONIOENCODING": "cp1252"})
+        self.assertIn(b"Archivo: a.py", r.stdout, r.stderr)
+
+    def test_un_turno_largo_se_compacta_antes_de_desbordar_el_contexto(self):
+        (self.raiz / "grande.py").write_text("".join(f"valor_{i} = {i}\n" for i in range(900)), encoding="utf-8")
+        llamadas = [[f'<tool_call>{{"name": "read_file", "arguments": {{"path": "grande.py", "start_line": {i}}}}}'
+                     "</tool_call>"] for i in range(1, 9)]
+        guion, tamanos = iter(llamadas + [["listo"]]), []
+
+        def generar(mensajes):
+            tamanos.append(agente._contar_tokens_mensajes(mensajes))
+            return next(guion)
+
+        agente = Agente(generar, self.h, limite_contexto=12000)
+        with silencio():
+            self.assertEqual(agente.turno("¿qué valores hay?"), "listo")
+        self.assertLessEqual(max(tamanos), 12000 - 3000)   # deja sitio para la respuesta
+        self.assertIn("¿qué valores hay?", agente.mensajes[1]["content"])   # la petición no se pierde
+
+    def test_un_error_de_edicion_muestra_el_tramo_mas_parecido(self):
+        (self.raiz / "a.py").write_text("import os\n\n\ndef suma(a, b):\n    total = a + b\n    return total\n",
+                                        encoding="utf-8")
+        with silencio():
+            r = self.h.edit_file("a.py", "def suma(a, b):\n    resultado = a + b\n    return total", "x")
+        self.assertTrue(r.startswith("Error: old_text no aparece"), r)
+        self.assertIn("   5|     total = a + b", r)
+
+    def test_sin_cajos_json_verifica_con_las_pruebas_del_proyecto(self):
+        (self.raiz / "test_x.py").write_text("import unittest\n\n\nclass T(unittest.TestCase):\n"
+                                             "    def test_x(self):\n        self.fail('roto')\n", encoding="utf-8")
+        with silencio():
+            self.assertIsNone(self.h.verificar())   # sin cambios de código no hay nada que verificar
+            self.h.write_file("m.py", "y = 1\n")
+            self.assertIn("roto", self.h.verificar())
+
+    def test_sin_pruebas_que_ejecutar_no_es_un_fallo(self):
+        (self.raiz / "test_vacio.py").write_text("x = 1\n", encoding="utf-8")
+        with silencio():
+            self.h.write_file("m.py", "y = 1\n")
+            self.assertIsNone(self.h.verificar())
+
+    def test_las_muletas_no_piden_llamadas_escritas_como_texto(self):
+        for pedido in ("arregla el bug de app.py", "qué cambió ayer"):
+            self.assertNotIn("<tool_call>", enriquecer_orden(pedido))
+
+    def _enviado(self, cfg):
+        capturado = {}
+
+        class Respuesta(list):
+            def close(self):
+                pass
+
+        def abrir(req, timeout=0):
+            capturado.update(json.loads(req.data))
+            return Respuesta([b'data: {"choices":[{"delta":{"content":"a"},"finish_reason":"length"}]}\n'])
+
+        with mock.patch("urllib.request.urlopen", abrir):
+            eventos = list(ProveedorOpenAI("p", {"url": "http://x/v1", "modelo": "m", **cfg}).generar([]))
+        return capturado, eventos
+
+    def test_la_penalizacion_se_puede_configurar_y_avisa_si_se_corta(self):
+        cuerpo, eventos = self._enviado({"presence_penalty": 0})
+        self.assertEqual(cuerpo["presence_penalty"], 0)
+        self.assertEqual(eventos[-1], ("cortado", None))
+        self.assertNotIn("presence_penalty", self._enviado({})[0])   # sin configurar manda el Modelfile
+
+    def test_una_respuesta_cortada_pide_trocear_el_trabajo(self):
+        pedidos = []
+
+        class Enr:
+            modo, forzar_nube, escalado, ultimo = "local", False, False, None
+            vueltas = iter([[("texto", "def a("), ("cortado", None)], [("texto", "Hecho.")]])
+
+            def activo(self):
+                return ProveedorOpenAI("p", {"contexto": 16384, "muletas": False})
+
+            def generar(self, mensajes, herramientas=None, max_tokens=0):
+                pedidos.append(mensajes[-1]["content"])
+                return next(self.vueltas)
+
+        with silencio():
+            self.assertEqual(Agente(herramientas=self.h, enrutador=Enr()).turno("¿seguimos?"), "Hecho.")
+        self.assertIn("se cortó", pedidos[1])
+
+    def test_compactar_recorta_solo_lo_necesario_empezando_por_lo_viejo(self):
+        agente = Agente(lambda m: iter([""]), self.h, limite_contexto=16384)
+        for i in range(8):
+            agente.mensajes.append({"role": "tool", "tool_call_id": str(i), "content": f"lectura {i} " + "x" * 5000})
+        agente.factor = (agente._presupuesto() + 1000) / agente._ocupado()   # sobran unos 1000 tokens
+        agente._compactar_memoria()
+        self.assertIn("compactado", agente.mensajes[1]["content"])
+        self.assertEqual([len(m["content"]) > 5000 for m in agente.mensajes[-5:]], [True] * 5)
+
+    def test_se_calibra_con_los_tokens_que_informa_el_modelo(self):
+        class Enr:
+            modo, forzar_nube, escalado, ultimo = "local", False, False, None
+
+            def activo(self):
+                return ProveedorOpenAI("p", {"contexto": 16384, "muletas": False})
+
+            def generar(self, mensajes, herramientas=None, max_tokens=0):
+                yield ("texto", "Hecho.")
+                yield ("uso", 1_000_000)
+
+        agente = Agente(herramientas=self.h, enrutador=Enr())
+        with silencio():
+            agente.turno("¿hola?")
+        self.assertGreater(agente.factor, 1.4)
+
+    def test_el_proveedor_local_pide_e_informa_el_uso_de_tokens(self):
+        class Respuesta(list):
+            def close(self):
+                pass
+
+        enviado = {}
+
+        def abrir(req, timeout=0):
+            enviado.update(json.loads(req.data))
+            return Respuesta([b'data: {"choices":[],"usage":{"prompt_tokens":77}}\n'])
+
+        with mock.patch("urllib.request.urlopen", abrir):
+            eventos = list(ProveedorOpenAI("p", {"url": "http://x/v1", "modelo": "m"}).generar([]))
+        self.assertEqual(eventos, [("uso", 77)])
+        self.assertEqual(enviado["stream_options"], {"include_usage": True})
+
+    def test_al_repetirse_no_calla_y_dice_que_quedo_roto(self):
+        (self.raiz / "test_x.py").write_text("import unittest\nfrom m import y\n\n\nclass T(unittest.TestCase):\n"
+                                             "    def test_x(self):\n        self.assertEqual(y(), 1)\n", encoding="utf-8")
+        romper = ('<tool_call>{"name": "write_file", "arguments": {"path": "m.py", "content": "def y():\\n    return z\\n"}}'
+                  "</tool_call>")
+        leer = '<tool_call>{"name": "read_file", "arguments": {"path": "m.py"}}</tool_call>'
+        guion = iter([[romper]] + [[leer]] * 12)
+        with silencio():
+            respuesta = Agente(lambda m: next(guion), self.h).turno("escribe m.py")
+        self.assertIn("Me detuve", respuesta)
+        self.assertIn("m.py", respuesta)
+        self.assertIn("name 'z' is not defined", respuesta)
+
+    def test_pytest_se_detecta_por_el_conftest_de_la_carpeta_de_pruebas(self):
+        (self.raiz / "tests").mkdir()
+        (self.raiz / "tests" / "conftest.py").write_text("", encoding="utf-8")
+        (self.raiz / "tests" / "test_a.py").write_text("def test_a():\n    pass\n", encoding="utf-8")
+        archivos = list(self.h._recorrer(self.raiz))
+        self.assertEqual(detectar_pruebas(self.raiz, archivos)[0], "python -m pytest")
+
+    def _turno_que_intenta_anotar(self, pedido):
+        anotar = '<tool_call>{"name": "recordar", "arguments": {"nota": "dato"}}</tool_call>'
+        guion = iter([[anotar]] + [["listo"]] * 6)
+        with silencio():
+            Agente(lambda m: next(guion), self.h).turno(pedido)
+        return (self.raiz / "CAJOS.md").exists()
+
+    def test_una_revision_no_puede_escribir(self):
+        self.assertFalse(self._turno_que_intenta_anotar("revisa el proyecto"))
+        self.assertIsNone(self.h.permitidas)   # solo vale para ese turno
+
+    def test_si_ademas_pide_arreglar_la_revision_si_puede_escribir(self):
+        self.assertTrue(self._turno_que_intenta_anotar("revisa el proyecto y corrige lo que veas"))
+
+    def test_la_evaluacion_deja_probar_aunque_el_modelo_anteponga_cd(self):
+        (self.raiz / "a.py").write_text("x = 1\n", encoding="utf-8")
+        h = HerramientasDePrueba(self.raiz, preguntar=lambda _: "s")
+        with silencio():
+            self.assertIn("ÉXITO", h.run_command(f'cd "{h.raiz}" && python -m py_compile a.py'))
+
+    def test_un_cd_a_la_propia_carpeta_no_pide_permiso(self):
+        (self.raiz / "test_a.py").write_text("import unittest\n", encoding="utf-8")
+        h = Herramientas(self.raiz, preguntar=lambda _: "n")
+        with silencio():
+            self.assertIn("código", h.run_command(f'cd "{h.raiz}" && python -m py_compile test_a.py'))
+            with self.assertRaises(OperacionCancelada):
+                h.run_command(f'cd "{h.raiz.parent}" && python -m py_compile test_a.py')
+
+    def test_pedir_arreglos_junto_a_la_revision_no_quita_las_herramientas(self):
+        for pedido in ("revisa el proyecto y arréglalo", "revisa el proyecto y soluciona los fallos",
+                       "analiza el código e implementa lo que falte", "revisa el proyecto y repáralo"):
+            with self.subTest(pedido=pedido):
+                (self.raiz / "CAJOS.md").unlink(missing_ok=True)
+                self.assertTrue(self._turno_que_intenta_anotar(pedido))
+
+    def test_la_verificacion_respeta_su_limite_de_tiempo(self):
+        (self.raiz / "test_lento.py").write_text("import time, unittest\n\n\nclass T(unittest.TestCase):\n"
+                                                 "    def test_x(self):\n        time.sleep(25)\n", encoding="utf-8")
+        with silencio(), mock.patch("cajos.programador.herramientas.TIMEOUT_VERIFICAR", 3):
+            self.h.write_file("m.py", "y = 1\n")
+            inicio = time.time()
+            self.assertIsNone(self.h.verificar())   # no se pudo comprobar: no se le pide arreglar un fallo que no hay
+        self.assertLess(time.time() - inicio, 15)
+
+    def test_compactar_no_desactiva_la_deteccion_de_bucles(self):
+        (self.raiz / "g.py").write_text("".join(f"v_{i} = {i}\n" for i in range(900)), encoding="utf-8")
+        leer = lambda i: [f'<tool_call>{{"name": "read_file", "arguments": {{"path": "g.py", "start_line": {i}}}}}</tool_call>']
+        guion, llamadas = iter([leer(i) for i in range(1, 8)] + [leer(1)] * 40), []
+
+        def generar(mensajes):
+            llamadas.append(1)
+            return next(guion)
+
+        with silencio():
+            Agente(generar, self.h, limite_contexto=12000).turno("¿qué hay en g.py?")
+        self.assertLess(len(llamadas), 20)
+
+    def test_reescribir_lo_mismo_cuenta_como_repeticion(self):
+        escribir = ('<tool_call>{"name": "write_file", "arguments": {"path": "m.py", "content": "y = 1\\n"}}'
+                    "</tool_call>")
+        llamadas = []
+
+        def generar(mensajes):
+            llamadas.append(1)
+            return [escribir]
+
+        with silencio():
+            Agente(generar, self.h).turno("escribe m.py")
+        self.assertLess(len(llamadas), 10)
+
+    def test_una_respuesta_final_larga_cortada_no_se_repite(self):
+        pedidos = []
+
+        class Enr:
+            modo, forzar_nube, escalado, ultimo = "local", False, False, None
+
+            def activo(self):
+                return ProveedorOpenAI("p", {"contexto": 16384, "muletas": False})
+
+            def generar(self, mensajes, herramientas=None, max_tokens=0):
+                pedidos.append(1)
+                yield ("texto", "Informe. " * 100)
+                yield ("cortado", None)
+
+        with silencio():
+            Agente(herramientas=self.h, enrutador=Enr()).turno("¿qué tal?")
+        self.assertEqual(len(pedidos), 1)
+
+    def test_la_copia_observada_no_lleva_secretos_ni_en_el_historial(self):
+        origen = self.raiz / "origen"
+        origen.mkdir()
+        (origen / ".env").write_text("CLAVE=secreto-del-historial\n", encoding="utf-8")
+        (origen / "a.py").write_text("x = 1\n", encoding="utf-8")
+        git = ["git", "-c", "user.name=t", "-c", "user.email=t@t"]
+        for orden in (["init", "-q"], ["add", "-A", "-f"], ["commit", "-qm", "x"]):
+            subprocess.run(git + orden, cwd=origen, check=True, capture_output=True)
+        copia = self.raiz / "copia"
+        copiar(origen, copia)
+        historial = subprocess.run(["git", "log", "-p"], cwd=copia, capture_output=True, text=True).stdout
+        estado = subprocess.run(["git", "diff"], cwd=copia, capture_output=True, text=True).stdout
+        self.assertIn("x = 1", historial)
+        self.assertNotIn("secreto-del-historial", historial + estado)
 
 
 if __name__ == "__main__":

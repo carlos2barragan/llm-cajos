@@ -37,7 +37,7 @@ def _git(raiz, *args):
 
 
 def _usa_pytest(raiz):
-    if any((raiz / n).exists() for n in ("pytest.ini", "conftest.py", "tox.ini")):
+    if any((raiz / n).exists() for n in ("pytest.ini", "conftest.py", "tox.ini", "tests/conftest.py", "test/conftest.py")):
         return True
     pyproject = raiz / "pyproject.toml"
     return pyproject.exists() and "pytest" in pyproject.read_text(encoding="utf-8", errors="ignore")

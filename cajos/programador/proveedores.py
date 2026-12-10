@@ -342,6 +342,10 @@ class ProveedorOpenAI(Proveedor):
         }
         if herramientas:
             cuerpo["tools"] = herramientas
+        if "presence_penalty" in self.cfg:   # sin configurar manda el Modelfile del modelo
+            cuerpo["presence_penalty"] = self.cfg["presence_penalty"]
+        if not self.nube:
+            cuerpo["stream_options"] = {"include_usage": True}   # tokens reales, para no estimar a ojo el contexto
         if self.cfg.get("razonamiento"):
             cuerpo["reasoning_effort"] = self.cfg["razonamiento"]
         req = urllib.request.Request(
@@ -357,6 +361,7 @@ class ProveedorOpenAI(Proveedor):
             raise ErrorProveedor(f"{self.etiqueta}: {e}", recuperable=True)
 
         filtro = FiltroPensamiento()
+        cortado = False
         acum = {}   # índice -> {"id", "name", "args"}
         try:
             for crudo in resp:
@@ -375,7 +380,10 @@ class ProveedorOpenAI(Proveedor):
                     evento = evento[0] if evento else {}
                 if isinstance(evento, dict) and evento.get("error"):
                     raise ErrorProveedor(f"{self.etiqueta}: {self._texto_error(evento['error'])}", recuperable=True)
+                if (evento.get("usage") or {}).get("prompt_tokens"):
+                    yield ("uso", evento["usage"]["prompt_tokens"])
                 for eleccion in (evento.get("choices") or []):
+                    cortado = cortado or eleccion.get("finish_reason") == "length"
                     delta = eleccion.get("delta") or {}
                     razon = delta.get("reasoning_content") or delta.get("reasoning")
                     if razon:
@@ -421,6 +429,8 @@ class ProveedorOpenAI(Proveedor):
                 yield ("llamada", {"id": c["id"], "name": "_invalida", "arguments": {}, "crudo": c["args"]})
             else:
                 yield ("llamada", {"id": c["id"], "name": c["name"], "arguments": argumentos})
+        if cortado:
+            yield ("cortado", None)
 
 
 class ProveedorCajosHF(Proveedor):
