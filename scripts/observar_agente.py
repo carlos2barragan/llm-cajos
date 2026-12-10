@@ -22,13 +22,18 @@ NO_COPIAR = {".venv", "venv", "node_modules", "__pycache__", ".pytest_cache", "d
 
 
 def copiar(origen, destino):
-    """Copia el proyecto sin dependencias, archivos con secretos ni pesos y datasets grandes."""
+    """Copia el proyecto sin dependencias, archivos con secretos ni pesos y datasets grandes. El historial de git
+    no se copia (guardaría los secretos que estuvieran versionados): se crea una foto nueva solo con lo copiado."""
     def sobra(carpeta, nombre):
         ruta = Path(carpeta, nombre)
-        grande = ".git" not in ruta.parts and ruta.is_file() and ruta.stat().st_size > 5_000_000
-        return nombre in NO_COPIAR or es_sensible(nombre) or grande
+        grande = ruta.is_file() and ruta.stat().st_size > 5_000_000
+        return nombre == ".git" or nombre in NO_COPIAR or es_sensible(nombre) or grande
 
     shutil.copytree(origen, destino, ignore=lambda c, nombres: [n for n in nombres if sobra(c, n)])
+    if (Path(origen) / ".git").exists():
+        git = ["git", "-c", "user.name=cajos", "-c", "user.email=cajos@local", "-c", "core.autocrlf=false"]
+        for orden in (["init", "-q"], ["add", "-A"], ["commit", "-q", "--no-verify", "--allow-empty", "-m", "copia"]):
+            subprocess.run(git + orden, cwd=destino, capture_output=True, check=True)
 
 
 def revisar_resultado(raiz, python, comprobar, anotar):

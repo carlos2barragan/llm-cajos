@@ -861,20 +861,22 @@ class Herramientas:
         print(f"  {T['primario']}● Verificando({NEGRITA}{cmd}{FIN}{T['primario']}){FIN}")
         try:
             with Temporizador("Verificando cambios"):
-                r = subprocess.run(cmd, shell=True, cwd=self.raiz, env=_entorno(), capture_output=True,
-                                   timeout=TIMEOUT_VERIFICAR, text=True, encoding="utf-8", errors="replace")
+                codigo, salida = ejecutar_con_limite(cmd, self.raiz, TIMEOUT_VERIFICAR)
         except subprocess.TimeoutExpired:
             print(f"  {T['error']}  ⎿ La verificación tardó más de {TIMEOUT_VERIFICAR}s{FIN}")
+            if automatico:   # nadie pidió esa verificación: una batería lenta no es un fallo que haya que arreglar
+                self.registro_turno.append(f"Sin verificar: `{cmd}` tardó más de {TIMEOUT_VERIFICAR} s")
+                return None
             return f"ERROR: la verificación tardó más de {TIMEOUT_VERIFICAR} s."
-        salida = (r.stdout + r.stderr).strip()
+        salida = salida.strip()
         if automatico and re.search(r"\bRan 0 tests\b|\bno tests ran\b", salida):
             return None
-        if r.returncode == 0:
+        if codigo == 0:
             print(f"  {T['acento']}  ⎿ Verificación OK{FIN}")
             self.registro_turno.append(f"Verificado con `{cmd}`: OK")
             return "OK"
-        print(f"  {T['error']}  ⎿ La verificación falló (código {r.returncode}){FIN}")
-        return f"ERROR (código {r.returncode}):\n" + recortar_cola(salida, 2500)
+        print(f"  {T['error']}  ⎿ La verificación falló (código {codigo}){FIN}")
+        return f"ERROR (código {codigo}):\n" + recortar_cola(salida, 2500)
 
     def ejecutar(self, nombre, argumentos):
         funcion = getattr(self, nombre, None) if nombre in NOMBRES else None

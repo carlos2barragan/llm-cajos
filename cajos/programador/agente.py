@@ -185,7 +185,12 @@ GUIA_MEJORA = (
     "pasando tras cada uno. 3) Termina diciendo qué cambiaste, qué verificaste y qué queda pendiente.]")
 SOLO_LECTURA = ("read_file", "list_dir", "repo_map", "search")
 ESCRIBEN = ("write_file", "edit_file", "move_file", "copy_file", "git_sync", "recordar")
-PIDE_CAMBIOS = re.compile(r"\b(arregl|corrig|corrij|mejor|aplic|crea|modific|cambi|elimin|borr|refactor|añad|agreg|sube|commit|anota|recuerd)\w*", re.I)
+# Solo una petición que es PURAMENTE de revisar quita las herramientas de escritura. Con cualquier añadido ("... y
+# arréglalo") se dejan como siempre: reconocer todos los verbos de cambio no es posible, y cada escritura pide permiso.
+SOLO_REVISION = re.compile(
+    r"\s*(?:por favor,?\s+)?(?:(?:revisa|analiza|audita|eval[uú]a|inspecciona|diagnostica)(?:me)?|"
+    r"(?:haz(?:me)?\s+)?(?:una\s+)?revisi[oó]n\s+(?:de|del))\s*(?:todo\s+)?(?:el|mi|este)?\s*"
+    r"(?:proyecto|repo(?:sitorio)?|c[oó]digo)(?:\s+(?:completo|entero))?(?:\s*,?\s*por favor)?\s*[.!?]*\s*", re.I)
 SISTEMA_SUBAGENTE = """Eres un subagente de investigación de cajos, de solo lectura: no puedes modificar ni ejecutar nada.
 Proyecto: {raiz}
 Archivos de la raíz:
@@ -497,12 +502,13 @@ class Agente:
         repeticiones = {}
         contador_ids = 0
         cortes = 0
+        relecturas = 0   # veces que se perdona repetir porque se recortó el contexto
         peticion = {"role": "user", "content": orden}
         self.mensajes.append(peticion)
 
-        # Una revisión que no pide cambios es de solo lectura: se quitan las herramientas, no basta con pedirlo.
+        # Una revisión a secas es de solo lectura: se quitan las herramientas, no basta con pedirlo.
         permitidas_antes = self.h.permitidas
-        if exigir_inspeccion and not PIDE_CAMBIOS.search(texto):
+        if exigir_inspeccion and SOLO_REVISION.fullmatch(texto):
             self.h.permitidas = tuple(e["function"]["name"] for e in self.h.esquemas()
                                       if e["function"]["name"] not in ESCRIBEN)
 
@@ -514,8 +520,9 @@ class Agente:
         try:
             for _ in range(MAX_PASOS):
                 self._sincronizar()
-                if self._compactar_memoria(peticion):
-                    repeticiones.clear()   # releer algo que se recortó es legítimo
+                if self._compactar_memoria(peticion) and relecturas < 2:
+                    relecturas += 1
+                    repeticiones.clear()   # releer algo recién recortado es legítimo, pero no sin límite
                 estimado = self._estimado()
                 tok_in = self._contar_tokens_mensajes(self.mensajes)
                 if (exigir_inspeccion and not cierre_forzado and inspecciones >= MIN_INSPECCION
@@ -580,7 +587,9 @@ class Agente:
                 else:
                     limpio, llamadas = extraer_llamadas(respuesta)
 
-                if cortada and cortes < 2 and all(l["name"] == "_invalida" for l in llamadas):
+                # Una respuesta final larga que se corta ya está en pantalla: repetirla solo gastaría tiempo.
+                if (cortada and cortes < 2 and all(l["name"] == "_invalida" for l in llamadas)
+                        and (llamadas or len(limpio) < 600)):
                     cortes += 1
                     self.mensajes.append({"role": "assistant", "content": limpio[:600] or "(respuesta cortada)"})
                     self.mensajes.append({"role": "user", "content": (
@@ -668,7 +677,8 @@ class Agente:
                                               "content": "El usuario canceló toda la operación."})
                         self._imprimir_resumen_turno(tok_in_turno, tok_out_turno, time.perf_counter() - inicio_turno)
                         return ""
-                    if resultado.startswith(("Editado", "Creado", "Sobrescrito")):
+                    if (resultado.startswith(("Editado", "Creado", "Sobrescrito"))
+                            and "+0 agregadas, -0 eliminadas" not in resultado):
                         repeticiones.clear()   # tras un cambio, repetir una lectura o una prueba tiene sentido
                     inspecciones += l["name"] not in NO_INSPECCIONAN
                     if resultado.startswith(("Error: old_text no aparece", "Error en los argumentos")):
@@ -692,7 +702,7 @@ class Agente:
             partes.append("Cambios hechos:\n" + "\n".join(f"- {c}" for c in self.h.registro_turno))
             veredicto = self.h.verificar()
             if veredicto is None:
-                partes.append("No encontré pruebas con las que verificar esos cambios.")
+                partes.append("No pude verificar esos cambios con pruebas.")
             elif veredicto == "OK":
                 partes.append("Las pruebas pasan.")
             else:

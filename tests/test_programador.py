@@ -7,6 +7,7 @@ import re
 import subprocess
 import sys
 import tempfile
+import time
 import unittest
 from contextlib import redirect_stdout
 from io import StringIO
@@ -23,6 +24,7 @@ from cajos.programador.herramientas import Herramientas, OperacionCancelada, es_
 from cajos.programador.proveedores import ProveedorOpenAI
 from cajos.programador.vision_proyecto import detectar_pruebas
 from scripts.evaluar_agente import HerramientasDePrueba
+from scripts.observar_agente import copiar
 
 
 def silencio():
@@ -963,6 +965,81 @@ class TestProgramaMejor(unittest.TestCase):
             self.assertIn("código", h.run_command(f'cd "{h.raiz}" && python -m py_compile test_a.py'))
             with self.assertRaises(OperacionCancelada):
                 h.run_command(f'cd "{h.raiz.parent}" && python -m py_compile test_a.py')
+
+    def test_pedir_arreglos_junto_a_la_revision_no_quita_las_herramientas(self):
+        for pedido in ("revisa el proyecto y arréglalo", "revisa el proyecto y soluciona los fallos",
+                       "analiza el código e implementa lo que falte", "revisa el proyecto y repáralo"):
+            with self.subTest(pedido=pedido):
+                (self.raiz / "CAJOS.md").unlink(missing_ok=True)
+                self.assertTrue(self._turno_que_intenta_anotar(pedido))
+
+    def test_la_verificacion_respeta_su_limite_de_tiempo(self):
+        (self.raiz / "test_lento.py").write_text("import time, unittest\n\n\nclass T(unittest.TestCase):\n"
+                                                 "    def test_x(self):\n        time.sleep(25)\n", encoding="utf-8")
+        with silencio(), mock.patch("cajos.programador.herramientas.TIMEOUT_VERIFICAR", 3):
+            self.h.write_file("m.py", "y = 1\n")
+            inicio = time.time()
+            self.assertIsNone(self.h.verificar())   # no se pudo comprobar: no se le pide arreglar un fallo que no hay
+        self.assertLess(time.time() - inicio, 15)
+
+    def test_compactar_no_desactiva_la_deteccion_de_bucles(self):
+        (self.raiz / "g.py").write_text("".join(f"v_{i} = {i}\n" for i in range(900)), encoding="utf-8")
+        leer = lambda i: [f'<tool_call>{{"name": "read_file", "arguments": {{"path": "g.py", "start_line": {i}}}}}</tool_call>']
+        guion, llamadas = iter([leer(i) for i in range(1, 8)] + [leer(1)] * 40), []
+
+        def generar(mensajes):
+            llamadas.append(1)
+            return next(guion)
+
+        with silencio():
+            Agente(generar, self.h, limite_contexto=12000).turno("¿qué hay en g.py?")
+        self.assertLess(len(llamadas), 20)
+
+    def test_reescribir_lo_mismo_cuenta_como_repeticion(self):
+        escribir = ('<tool_call>{"name": "write_file", "arguments": {"path": "m.py", "content": "y = 1\\n"}}'
+                    "</tool_call>")
+        llamadas = []
+
+        def generar(mensajes):
+            llamadas.append(1)
+            return [escribir]
+
+        with silencio():
+            Agente(generar, self.h).turno("escribe m.py")
+        self.assertLess(len(llamadas), 10)
+
+    def test_una_respuesta_final_larga_cortada_no_se_repite(self):
+        pedidos = []
+
+        class Enr:
+            modo, forzar_nube, escalado, ultimo = "local", False, False, None
+
+            def activo(self):
+                return ProveedorOpenAI("p", {"contexto": 16384, "muletas": False})
+
+            def generar(self, mensajes, herramientas=None, max_tokens=0):
+                pedidos.append(1)
+                yield ("texto", "Informe. " * 100)
+                yield ("cortado", None)
+
+        with silencio():
+            Agente(herramientas=self.h, enrutador=Enr()).turno("¿qué tal?")
+        self.assertEqual(len(pedidos), 1)
+
+    def test_la_copia_observada_no_lleva_secretos_ni_en_el_historial(self):
+        origen = self.raiz / "origen"
+        origen.mkdir()
+        (origen / ".env").write_text("CLAVE=secreto-del-historial\n", encoding="utf-8")
+        (origen / "a.py").write_text("x = 1\n", encoding="utf-8")
+        git = ["git", "-c", "user.name=t", "-c", "user.email=t@t"]
+        for orden in (["init", "-q"], ["add", "-A", "-f"], ["commit", "-qm", "x"]):
+            subprocess.run(git + orden, cwd=origen, check=True, capture_output=True)
+        copia = self.raiz / "copia"
+        copiar(origen, copia)
+        historial = subprocess.run(["git", "log", "-p"], cwd=copia, capture_output=True, text=True).stdout
+        estado = subprocess.run(["git", "diff"], cwd=copia, capture_output=True, text=True).stdout
+        self.assertIn("x = 1", historial)
+        self.assertNotIn("secreto-del-historial", historial + estado)
 
 
 if __name__ == "__main__":
