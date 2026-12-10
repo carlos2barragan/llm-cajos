@@ -577,5 +577,59 @@ class TestHabilidades(unittest.TestCase):
         self.assertIn("Di hola.", turnos[0][1])
 
 
+class TestTareasYMemoria(unittest.TestCase):
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        self.raiz = Path(self.tmp.name)
+        self.preguntas = []
+        self.respuesta = "s"
+        self.h = Herramientas(self.raiz, preguntar=lambda p: self.preguntas.append(p) or self.respuesta)
+        self.agente = Agente(lambda m: iter([""]), self.h)
+
+    def tearDown(self):
+        self.tmp.cleanup()
+
+    def test_lista_de_tareas(self):
+        salida = StringIO()
+        with redirect_stdout(salida):
+            r = self.h.ejecutar("actualizar_tareas", {"tareas": "[x] leer\n[>] cambiar\n- probar\n\n"})
+        self.assertEqual(r, "TAREAS:\n[x] leer\n[>] cambiar\n[ ] probar\n(1 de 3 hechas)")
+        self.assertIn("☒ leer", sin_ansi(salida.getvalue()))
+        self.assertEqual(self.h.tareas, [("x", "leer"), (">", "cambiar"), (" ", "probar")])
+        with silencio():
+            self.assertIn("(0 de 2 hechas)", self.h.ejecutar("actualizar_tareas", {"tareas": ["a", "b"]}))
+        self.assertIn("Error", self.h.ejecutar("actualizar_tareas", {"tareas": "  "}))
+        self.agente.reiniciar()
+        self.assertEqual(self.h.tareas, [])
+
+    def test_recordar_pregunta_siempre_y_entra_en_el_prompt(self):
+        self.h.aprobar_todo = True
+        with silencio():
+            r = self.h.ejecutar("recordar", {"nota": "usar tabs\n en Go"})
+            self.h.ejecutar("recordar", {"nota": "usar tabs en Go"})   # repetida: no se duplica
+        self.assertIn("Anotado", r)
+        self.assertEqual(len(self.preguntas), 1)
+        texto = (self.raiz / "CAJOS.md").read_text(encoding="utf-8")
+        self.assertEqual(texto.count("- usar tabs en Go"), 1)
+        self.agente.reiniciar()
+        self.assertIn("usar tabs en Go", self.agente.mensajes[0]["content"])
+
+    def test_recordar_rechazado_o_con_secretos_no_escribe(self):
+        self.assertIn("Error", self.h.ejecutar("recordar", {"nota": "la clave es sk-" + "a" * 30}))
+        self.respuesta = "n"
+        with silencio(), self.assertRaises(OperacionCancelada):
+            self.h.recordar("algo")
+        self.assertFalse((self.raiz / "CAJOS.md").exists())
+
+    def test_las_notas_no_se_pierden_si_cajos_md_es_largo(self):
+        (self.raiz / "CAJOS.md").write_text("# Reglas\n" + "regla larga.\n" * 500, encoding="utf-8")
+        with silencio():
+            self.h.recordar("nota-que-importa")
+        self.agente.reiniciar()
+        sistema = self.agente.mensajes[0]["content"]
+        self.assertIn("nota-que-importa", sistema)
+        self.assertIn("# Reglas", sistema)
+
+
 if __name__ == "__main__":
     unittest.main()

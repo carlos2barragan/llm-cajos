@@ -15,6 +15,8 @@ from .registro import registrar_consumo
 MAX_PASOS = 30
 MAX_TOKENS_RESPUESTA = 4096
 MAX_VERIFICACIONES = 2
+MAX_MEMORIA = 3000
+NO_INSPECCIONAN = ("actualizar_tareas", "recordar", "usar_habilidad")   # no cuentan como haber mirado el proyecto
 
 
 # ---------------------------------------------------------------- impresión de la respuesta en vivo
@@ -81,6 +83,7 @@ FLUJO DE TRABAJO:
 2. MODIFICAR: usa edit_file para cambios puntuales y write_file solo cuando crear o reescribir el archivo completo sea necesario. Respeta el estilo y la arquitectura existentes.
 3. MOSTRAR CAMBIOS: las herramientas muestran el diff en la terminal. No vuelvas a copiar el diff completo en tu respuesta.
 4. VERIFICAR: ejecuta una prueba o comprobación pertinente con run_command cuando sea posible. Si el proyecto tiene configurada una verificación automática, cajos la ejecuta solo al terminar tus cambios y te mostrará el error si falla: corrígelo. Si falla una prueba, lee el error real, corrige y vuelve a probar. Si no puedes verificar, dilo claramente.
+PLAN: si el trabajo tiene tres pasos o más, anótalo con actualizar_tareas y márcalo según avanzas.
 5. RESPONDER: termina con un resumen breve: qué hiciste, archivos modificados y resultado de las pruebas. No escribas ensayos ni repitas el código.
 
 PROGRAMAR CUALQUIER COSA:
@@ -128,7 +131,14 @@ GIT:
 
 def leer_memoria(raiz):
     f = Path(raiz) / "CAJOS.md"
-    return "\n\nInstrucciones del proyecto (CAJOS.md):\n" + f.read_text(encoding="utf-8")[:3000] if f.exists() else ""
+    if not f.exists():
+        return ""
+    texto = f.read_text(encoding="utf-8")
+    if len(texto) > MAX_MEMORIA:   # las notas van al final: se reserva sitio para las últimas
+        reglas, marca, notas = texto.partition("## Notas aprendidas")
+        notas = "\n…\n" + marca + notas[-1200:] if marca else ""
+        texto = reglas[:MAX_MEMORIA - len(notas)] + notas
+    return "\n\nInstrucciones del proyecto (CAJOS.md):\n" + texto
 
 
 # Solo órdenes que son claramente de Git ("haz commit y push", "sube los cambios a github").
@@ -173,7 +183,7 @@ GUIA_MEJORA = (
     "2) Elige los cambios de mayor impacto y menor riesgo y aplícalos uno a uno con edit_file, comprobando que las pruebas siguen "
     "pasando tras cada uno. 3) Termina diciendo qué cambiaste, qué verificaste y qué queda pendiente.]")
 # Resultados que se conservan enteros al compactar: perderlos obliga a repetir el trabajo.
-CONSERVAR = ("PROYECTO:", "SKILL ")
+CONSERVAR = ("PROYECTO:", "SKILL ", "TAREAS:")
 MIN_INSPECCION = 4   # llamadas a herramientas mínimas antes de opinar sobre un proyecto entero
 MAX_INSPECCION_REVISION = 10   # a partir de aquí (o con el contexto al 60 %) se obliga a escribir el informe
 CIERRE_REVISION = ("Ya tienes información suficiente y el contexto es limitado. Escribe AHORA el informe final usando solo lo que has "
@@ -249,6 +259,7 @@ class Agente:
         if mapa:
             sistema += "\n\nMapa del proyecto (carpetas, archivos y sus funciones/clases):\n" + mapa
         self.mensajes = [{"role": "system", "content": sistema}]
+        self.h.tareas = []
         self.total_entrada = 0
         self.total_salida = 0
 
@@ -559,7 +570,7 @@ class Agente:
                                               "content": "El usuario canceló toda la operación."})
                         self._imprimir_resumen_turno(tok_in_turno, tok_out_turno, time.perf_counter() - inicio_turno)
                         return ""
-                    inspecciones += 1
+                    inspecciones += l["name"] not in NO_INSPECCIONAN
                     if resultado.startswith(("Error: old_text no aparece", "Error en los argumentos")):
                         fallos += 1
                     self.mensajes.append({"role": "tool", "tool_call_id": l["id"], "content": resultado})

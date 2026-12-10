@@ -185,6 +185,7 @@ class Herramientas:
         self.aprobar_todo = False
         self.redactar = False          # True cuando el modelo está en la nube: se ocultan claves en los resultados
         self.registro_turno = []
+        self.tareas = []               # [(marca, texto)] del plan en curso: "x" hecha, ">" en curso, " " pendiente
 
     def limpiar_registro_turno(self):
         self.registro_turno = []
@@ -479,6 +480,46 @@ class Herramientas:
             return f"Error: no existe la skill {nombre}. Disponibles: {', '.join(skills) or 'ninguna'}"
         print(f"  {T['primario']}● Skill({NEGRITA}{habilidad.nombre}{FIN}{T['primario']}){FIN}")
         return instrucciones(habilidad)
+
+    # ------------------------------------------------------------ plan y memoria
+
+    def actualizar_tareas(self, tareas):
+        """Guarda y muestra el plan del trabajo en curso. Recibe una tarea por línea con [x], [>] o [ ]."""
+        nuevas = []
+        for linea in tareas if isinstance(tareas, list) else str(tareas).splitlines():
+            m = re.match(r"\s*(?:[-*]\s+|\d+[.)]\s+)?(?:\[([ xX>~]?)\]\s*)?(.*\S)", str(linea))
+            if m:
+                nuevas.append(((m[1] or " ").lower().replace("~", ">"), m[2][:150]))
+        if not nuevas:
+            return "Error: no hay ninguna tarea. Escribe una por línea."
+        self.tareas = nuevas[:20]
+        self.mostrar_tareas()
+        hechas = sum(marca == "x" for marca, _ in self.tareas)
+        filas = "\n".join(f"[{marca}] {texto}" for marca, texto in self.tareas)
+        return f"TAREAS:\n{filas}\n({hechas} de {len(self.tareas)} hechas)"
+
+    def mostrar_tareas(self):
+        print(f"  {T['primario']}● Tareas{FIN}")
+        for marca, texto in self.tareas:
+            simbolo, color = {"x": ("☒", "tenue"), ">": ("◐", "acento")}.get(marca, ("☐", "texto"))
+            print(f"    {T[color]}{simbolo} {texto}{FIN}")
+
+    def recordar(self, nota):
+        """Memoria del proyecto: anota algo en CAJOS.md para las próximas sesiones."""
+        nota = " ".join(str(nota).split())[:300]
+        if not nota:
+            return "Error: la nota está vacía."
+        if PATRON_SECRETO.search(nota):
+            return "Error: la nota parece contener una clave; no se guardan secretos en CAJOS.md."
+        p = self.ruta("CAJOS.md")
+        if p.exists() and f"- {nota}" in p.read_text(encoding="utf-8").splitlines():
+            return "Esa nota ya estaba en CAJOS.md."
+        print(f"  {T['primario']}● Recordar({nota}){FIN}")
+        self._permiso_archivo("Guardar esta nota en CAJOS.md", p)
+        self._respaldar(p)
+        anotar_memoria(self.raiz, nota)
+        self.registro_turno.append(f"Anotado en CAJOS.md: {nota}")
+        return "Anotado en CAJOS.md."
 
     # ------------------------------------------------------------ herramientas que modifican
 
@@ -795,6 +836,15 @@ class Herramientas:
             return f"Error: {type(e).__name__}: {e}"
 
 
+def anotar_memoria(raiz, nota):
+    """Añade una línea a las notas de CAJOS.md (la memoria del proyecto), creando el archivo si hace falta."""
+    f = Path(raiz) / "CAJOS.md"
+    actual = f.read_text(encoding="utf-8") if f.exists() else "# Reglas y notas del proyecto\n"
+    if "## Notas aprendidas" not in actual:
+        actual = actual.rstrip("\n") + "\n\n## Notas aprendidas\n"
+    f.write_text(actual.rstrip("\n") + f"\n- {nota.strip()}\n", encoding="utf-8")
+
+
 def recortar(texto, limite):
     return texto if len(texto) <= limite else texto[:limite] + f"\n… (recortado, {len(texto) - limite} caracteres más)"
 
@@ -839,6 +889,10 @@ ESQUEMAS = [
             {"message": ("string", "Mensaje descriptivo del commit; omitir o dejar vacío para diagnosticar primero")}, []),
     esquema("usar_habilidad", "Carga las instrucciones de una skill de la lista 'Skills disponibles' cuando la tarea encaje.",
             {"nombre": ("string", "Nombre de la skill")}, ["nombre"]),
+    esquema("actualizar_tareas", "Anota o actualiza el plan de un trabajo de tres pasos o más; el usuario lo ve en pantalla.",
+            {"tareas": ("string", "Todas las tareas, una por línea: [x] hecha, [>] en curso, [ ] pendiente")}, ["tareas"]),
+    esquema("recordar", "Guarda en CAJOS.md un dato duradero del proyecto (convención, comando, decisión) o lo que el usuario pida recordar.",
+            {"nota": ("string", "Una sola frase")}, ["nota"]),
     esquema("run_command", "Ejecuta comandos en Windows cmd.exe (git, python, etc.).",
             {"command": ("string", "El comando exacto a ejecutar")}, ["command"]),
 ]

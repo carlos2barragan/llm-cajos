@@ -127,6 +127,8 @@ python -m unittest discover -s tests -t .         # tests, sin GPU
 - **Skills** (instrucciones reutilizables): `/skills` las lista y `/nombre argumentos` lanza una (`/depurar el login falla`); el modelo también las carga solo cuando encajan. Vienen `crear-skill`, `depurar`, `pruebas` y `documentar`. Las tuyas van en `.cajos/skills/<nombre>/SKILL.md` (del proyecto) o `~/.cajos/skills/<nombre>/SKILL.md` (para todos); `/crear-skill` las escribe por ti. Formato: cabecera `name` y `description` entre `---`, debajo los pasos, y `$ARGUMENTS` donde va lo que escribas tras el nombre.
 - Comandos: `/ayuda`, `/modelo`, `/modo`, `/nube`, `/consumo`, `/tema`, `/nuevo`, `/recordar`, `/estado`, `/apagar`, `/salir`. `Ctrl+C` corta una respuesta.
 - Si el proyecto tiene un `CAJOS.md`, sus instrucciones se añaden al prompt (como `CLAUDE.md`).
+- **Plan de trabajo:** en tareas de varios pasos anota una lista (`actualizar_tareas`) que ves en pantalla; `/tareas` la vuelve a mostrar.
+- **Memoria:** puede guardar datos del proyecto en `CAJOS.md` (`recordar`, o tú con `/recordar`); siempre pide permiso.
 - Si tiene un `.cajos.json` con `{"verificar": "comando de tests"}`, lo ejecuta solo al terminar los cambios.
 - Cerebro por defecto: un modelo local vía Ollama, con escalado opcional a la nube. Con `--local` carga
   `Qwen/Qwen2.5-Coder-7B-Instruct` directamente en la GPU. Con 1.5B (cajos o el Qwen base) se probó y habla
