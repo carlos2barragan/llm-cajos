@@ -131,7 +131,12 @@ python -m unittest discover -s tests -t .         # tests, sin GPU
 - **Plan de trabajo:** en tareas de varios pasos anota una lista (`actualizar_tareas`) que ves en pantalla; `/tareas` la vuelve a mostrar.
 - **Subagentes:** con `delegar`, otro agente de **solo lectura** investiga con su propio contexto y devuelve un informe corto, para no llenar el contexto principal.
 - **Memoria:** puede guardar datos del proyecto en `CAJOS.md` (`recordar`, o tú con `/recordar`); siempre pide permiso.
-- Si tiene un `.cajos.json` con `{"verificar": "comando de tests"}`, lo ejecuta solo al terminar los cambios.
+- Si tiene un `.cajos.json` con `{"verificar": "comando de tests"}`, lo ejecuta solo al terminar los cambios. Sin él, si cambió código y detecta pruebas conocidas (pytest, unittest, `npm test`, cargo, go), las ejecuta igual.
+- **Contexto:** antes de cada consulta recorta los resultados viejos para que una tarea larga no desborde los 16k.
+- **Revisar es de solo lectura:** si pides revisar el proyecto sin pedir cambios, cajos no tiene herramientas de escritura en ese turno.
+- **Medir si programa mejor:** `python -m scripts.evaluar_agente` le pone tareas reales en carpetas temporales con el modelo de verdad y dice cuántas resuelve.
+- **Ver qué hace por dentro:** `python -m scripts.observar_agente CARPETA "pedido"` trabaja sobre una copia del proyecto (sin `.env` ni dependencias) y muestra cada consulta, cada herramienta, cuánto tarda y qué cambió.
+- **Nunca se calla:** si el turno se corta por repetirse o por pasos, dice qué cambió y ejecuta las pruebas para avisar si quedó roto.
 - Cerebro por defecto: un modelo local vía Ollama, con escalado opcional a la nube. Con `--local` carga
   `Qwen/Qwen2.5-Coder-7B-Instruct` directamente en la GPU. Con 1.5B (cajos o el Qwen base) se probó y habla
   de editar pero nunca llama a las herramientas: el LoRA de identidad le hace olvidar ese formato.

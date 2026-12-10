@@ -8,6 +8,10 @@ import time
 from pathlib import Path
 
 os.system("")   # activa los colores ANSI en la consola de Windows
+# Con la salida redirigida Windows usa cp1252, que no tiene "●" ni "✓": se sustituyen en vez de romper la herramienta.
+for _flujo in (sys.stdout, sys.stderr):
+    if hasattr(_flujo, "reconfigure"):
+        _flujo.reconfigure(errors="replace")
 NEGRITA, FIN = "\033[1m", "\033[0m"
 AYUDA_COMANDOS = "/ayuda · /skills · /tareas · /modelo · /modo · /nube · /consumo · /tema · /nuevo · /apagar · /salir   ·   !texto = usar la nube"
 

@@ -1,13 +1,16 @@
 # Tests de cajos.programador sin cargar ningún modelo: las herramientas, el permiso,
 # la lectura de <tool_call> y el bucle agente con un "modelo" falso.
 # Uso (desde la raíz del repo):  python -m unittest discover -s tests -t .
+import json
 import os
 import re
 import subprocess
+import sys
 import tempfile
 import unittest
 from contextlib import redirect_stdout
 from io import StringIO
+from unittest import mock
 from pathlib import Path
 
 from cajos.programador.agente import (
@@ -17,6 +20,9 @@ from cajos.programador.arranque import elegir_instalado
 from cajos.programador.cli import atender_extension
 from cajos.programador.habilidades import cargar_habilidades, guia_de_comando
 from cajos.programador.herramientas import Herramientas, OperacionCancelada, es_configuracion, extraer_llamadas
+from cajos.programador.proveedores import ProveedorOpenAI
+from cajos.programador.vision_proyecto import detectar_pruebas
+from scripts.evaluar_agente import HerramientasDePrueba
 
 
 def silencio():
@@ -769,6 +775,194 @@ class TestCorreccionesDeVerificacion(unittest.TestCase):
         notas = "".join(f"- nota {i:03}\n" for i in range(300))   # unos 3.300 caracteres
         (self.raiz / "CAJOS.md").write_text("# Reglas\n\n## Notas aprendidas\n" + notas, encoding="utf-8")
         self.assertIn("nota 100", Agente(lambda m: iter([""]), self.h).mensajes[0]["content"])
+
+
+class TestProgramaMejor(unittest.TestCase):
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        self.raiz = Path(self.tmp.name)
+        self.h = Herramientas(self.raiz, preguntar=lambda _: "s")
+
+    def tearDown(self):
+        self.tmp.cleanup()
+
+    def test_las_herramientas_no_revientan_con_la_salida_en_cp1252(self):
+        (self.raiz / "a.py").write_text("x = 1\n", encoding="utf-8")
+        codigo = ("from cajos.programador.herramientas import Herramientas;"
+                  f"print(Herramientas(r'{self.raiz}').ejecutar('read_file', {{'path': 'a.py'}}).splitlines()[0])")
+        r = subprocess.run([sys.executable, "-c", codigo], capture_output=True, cwd=Path(__file__).parents[1],
+                           env={**os.environ, "PYTHONIOENCODING": "cp1252"})
+        self.assertIn(b"Archivo: a.py", r.stdout, r.stderr)
+
+    def test_un_turno_largo_se_compacta_antes_de_desbordar_el_contexto(self):
+        (self.raiz / "grande.py").write_text("".join(f"valor_{i} = {i}\n" for i in range(900)), encoding="utf-8")
+        llamadas = [[f'<tool_call>{{"name": "read_file", "arguments": {{"path": "grande.py", "start_line": {i}}}}}'
+                     "</tool_call>"] for i in range(1, 9)]
+        guion, tamanos = iter(llamadas + [["listo"]]), []
+
+        def generar(mensajes):
+            tamanos.append(agente._contar_tokens_mensajes(mensajes))
+            return next(guion)
+
+        agente = Agente(generar, self.h, limite_contexto=12000)
+        with silencio():
+            self.assertEqual(agente.turno("¿qué valores hay?"), "listo")
+        self.assertLessEqual(max(tamanos), 12000 - 3000)   # deja sitio para la respuesta
+        self.assertIn("¿qué valores hay?", agente.mensajes[1]["content"])   # la petición no se pierde
+
+    def test_un_error_de_edicion_muestra_el_tramo_mas_parecido(self):
+        (self.raiz / "a.py").write_text("import os\n\n\ndef suma(a, b):\n    total = a + b\n    return total\n",
+                                        encoding="utf-8")
+        with silencio():
+            r = self.h.edit_file("a.py", "def suma(a, b):\n    resultado = a + b\n    return total", "x")
+        self.assertTrue(r.startswith("Error: old_text no aparece"), r)
+        self.assertIn("   5|     total = a + b", r)
+
+    def test_sin_cajos_json_verifica_con_las_pruebas_del_proyecto(self):
+        (self.raiz / "test_x.py").write_text("import unittest\n\n\nclass T(unittest.TestCase):\n"
+                                             "    def test_x(self):\n        self.fail('roto')\n", encoding="utf-8")
+        with silencio():
+            self.assertIsNone(self.h.verificar())   # sin cambios de código no hay nada que verificar
+            self.h.write_file("m.py", "y = 1\n")
+            self.assertIn("roto", self.h.verificar())
+
+    def test_sin_pruebas_que_ejecutar_no_es_un_fallo(self):
+        (self.raiz / "test_vacio.py").write_text("x = 1\n", encoding="utf-8")
+        with silencio():
+            self.h.write_file("m.py", "y = 1\n")
+            self.assertIsNone(self.h.verificar())
+
+    def test_las_muletas_no_piden_llamadas_escritas_como_texto(self):
+        for pedido in ("arregla el bug de app.py", "qué cambió ayer"):
+            self.assertNotIn("<tool_call>", enriquecer_orden(pedido))
+
+    def _enviado(self, cfg):
+        capturado = {}
+
+        class Respuesta(list):
+            def close(self):
+                pass
+
+        def abrir(req, timeout=0):
+            capturado.update(json.loads(req.data))
+            return Respuesta([b'data: {"choices":[{"delta":{"content":"a"},"finish_reason":"length"}]}\n'])
+
+        with mock.patch("urllib.request.urlopen", abrir):
+            eventos = list(ProveedorOpenAI("p", {"url": "http://x/v1", "modelo": "m", **cfg}).generar([]))
+        return capturado, eventos
+
+    def test_la_penalizacion_se_puede_configurar_y_avisa_si_se_corta(self):
+        cuerpo, eventos = self._enviado({"presence_penalty": 0})
+        self.assertEqual(cuerpo["presence_penalty"], 0)
+        self.assertEqual(eventos[-1], ("cortado", None))
+        self.assertNotIn("presence_penalty", self._enviado({})[0])   # sin configurar manda el Modelfile
+
+    def test_una_respuesta_cortada_pide_trocear_el_trabajo(self):
+        pedidos = []
+
+        class Enr:
+            modo, forzar_nube, escalado, ultimo = "local", False, False, None
+            vueltas = iter([[("texto", "def a("), ("cortado", None)], [("texto", "Hecho.")]])
+
+            def activo(self):
+                return ProveedorOpenAI("p", {"contexto": 16384, "muletas": False})
+
+            def generar(self, mensajes, herramientas=None, max_tokens=0):
+                pedidos.append(mensajes[-1]["content"])
+                return next(self.vueltas)
+
+        with silencio():
+            self.assertEqual(Agente(herramientas=self.h, enrutador=Enr()).turno("¿seguimos?"), "Hecho.")
+        self.assertIn("se cortó", pedidos[1])
+
+    def test_compactar_recorta_solo_lo_necesario_empezando_por_lo_viejo(self):
+        agente = Agente(lambda m: iter([""]), self.h, limite_contexto=16384)
+        for i in range(8):
+            agente.mensajes.append({"role": "tool", "tool_call_id": str(i), "content": f"lectura {i} " + "x" * 5000})
+        agente.factor = (agente._presupuesto() + 1000) / agente._ocupado()   # sobran unos 1000 tokens
+        agente._compactar_memoria()
+        self.assertIn("compactado", agente.mensajes[1]["content"])
+        self.assertEqual([len(m["content"]) > 5000 for m in agente.mensajes[-5:]], [True] * 5)
+
+    def test_se_calibra_con_los_tokens_que_informa_el_modelo(self):
+        class Enr:
+            modo, forzar_nube, escalado, ultimo = "local", False, False, None
+
+            def activo(self):
+                return ProveedorOpenAI("p", {"contexto": 16384, "muletas": False})
+
+            def generar(self, mensajes, herramientas=None, max_tokens=0):
+                yield ("texto", "Hecho.")
+                yield ("uso", 1_000_000)
+
+        agente = Agente(herramientas=self.h, enrutador=Enr())
+        with silencio():
+            agente.turno("¿hola?")
+        self.assertGreater(agente.factor, 1.4)
+
+    def test_el_proveedor_local_pide_e_informa_el_uso_de_tokens(self):
+        class Respuesta(list):
+            def close(self):
+                pass
+
+        enviado = {}
+
+        def abrir(req, timeout=0):
+            enviado.update(json.loads(req.data))
+            return Respuesta([b'data: {"choices":[],"usage":{"prompt_tokens":77}}\n'])
+
+        with mock.patch("urllib.request.urlopen", abrir):
+            eventos = list(ProveedorOpenAI("p", {"url": "http://x/v1", "modelo": "m"}).generar([]))
+        self.assertEqual(eventos, [("uso", 77)])
+        self.assertEqual(enviado["stream_options"], {"include_usage": True})
+
+    def test_al_repetirse_no_calla_y_dice_que_quedo_roto(self):
+        (self.raiz / "test_x.py").write_text("import unittest\nfrom m import y\n\n\nclass T(unittest.TestCase):\n"
+                                             "    def test_x(self):\n        self.assertEqual(y(), 1)\n", encoding="utf-8")
+        romper = ('<tool_call>{"name": "write_file", "arguments": {"path": "m.py", "content": "def y():\\n    return z\\n"}}'
+                  "</tool_call>")
+        leer = '<tool_call>{"name": "read_file", "arguments": {"path": "m.py"}}</tool_call>'
+        guion = iter([[romper]] + [[leer]] * 12)
+        with silencio():
+            respuesta = Agente(lambda m: next(guion), self.h).turno("escribe m.py")
+        self.assertIn("Me detuve", respuesta)
+        self.assertIn("m.py", respuesta)
+        self.assertIn("name 'z' is not defined", respuesta)
+
+    def test_pytest_se_detecta_por_el_conftest_de_la_carpeta_de_pruebas(self):
+        (self.raiz / "tests").mkdir()
+        (self.raiz / "tests" / "conftest.py").write_text("", encoding="utf-8")
+        (self.raiz / "tests" / "test_a.py").write_text("def test_a():\n    pass\n", encoding="utf-8")
+        archivos = list(self.h._recorrer(self.raiz))
+        self.assertEqual(detectar_pruebas(self.raiz, archivos)[0], "python -m pytest")
+
+    def _turno_que_intenta_anotar(self, pedido):
+        anotar = '<tool_call>{"name": "recordar", "arguments": {"nota": "dato"}}</tool_call>'
+        guion = iter([[anotar]] + [["listo"]] * 6)
+        with silencio():
+            Agente(lambda m: next(guion), self.h).turno(pedido)
+        return (self.raiz / "CAJOS.md").exists()
+
+    def test_una_revision_no_puede_escribir(self):
+        self.assertFalse(self._turno_que_intenta_anotar("revisa el proyecto"))
+        self.assertIsNone(self.h.permitidas)   # solo vale para ese turno
+
+    def test_si_ademas_pide_arreglar_la_revision_si_puede_escribir(self):
+        self.assertTrue(self._turno_que_intenta_anotar("revisa el proyecto y corrige lo que veas"))
+
+    def test_la_evaluacion_deja_probar_aunque_el_modelo_anteponga_cd(self):
+        (self.raiz / "a.py").write_text("x = 1\n", encoding="utf-8")
+        h = HerramientasDePrueba(self.raiz, preguntar=lambda _: "s")
+        with silencio():
+            self.assertIn("ÉXITO", h.run_command(f'cd "{h.raiz}" && python -m py_compile a.py'))
+
+    def test_un_cd_a_la_propia_carpeta_no_pide_permiso(self):
+        (self.raiz / "test_a.py").write_text("import unittest\n", encoding="utf-8")
+        h = Herramientas(self.raiz, preguntar=lambda _: "n")
+        with silencio():
+            self.assertIn("código", h.run_command(f'cd "{h.raiz}" && python -m py_compile test_a.py'))
+            with self.assertRaises(OperacionCancelada):
+                h.run_command(f'cd "{h.raiz.parent}" && python -m py_compile test_a.py')
 
 
 if __name__ == "__main__":

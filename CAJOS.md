@@ -8,6 +8,7 @@
 - Idioma: Todo el código, comentarios, docstrings, commits y respuestas deben estar en español claro y técnico.
 - Seguridad: Ninguna herramienta puede leer ni escribir fuera de `self.raiz`. Validar sintaxis Python con `ast.parse` antes de guardar.
 - Pruebas: tras modificar lógica del agente o herramientas, ejecutar `python -m unittest discover -s tests -t .` (la verificación automática de `.cajos.json` hace lo mismo).
+- Tras cambiar el prompt, las muletas o el bucle del agente, medir con `python -m scripts.evaluar_agente` (usa la GPU).
 - Arquitectura: Mantener separada la interfaz visual (`interfaz.py`, ANSI/terminal) de la lógica de `Agente` y `Herramientas`.
 
 ## Organización del proyecto

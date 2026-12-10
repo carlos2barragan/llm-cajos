@@ -24,6 +24,7 @@ from .vision_proyecto import detectar_pruebas, resumen_proyecto
 MAX_RESULTADO = 6000
 MAX_CHARS_LECTURA = 5000     # cuánto texto de un archivo se entrega por cada read_file (el resto, por tramos)
 TIMEOUT_VERIFICAR = 180
+EXTENSIONES_CODIGO = {".py", ".js", ".jsx", ".mjs", ".ts", ".tsx", ".rs", ".go"}
 TIMEOUT_PRUEBAS_OVERVIEW = 90
 IGNORAR = {".git", ".venv", "venv", "node_modules", "__pycache__", ".idea", ".vscode", "dist", "build",
            ".cajos_backups", ".pytest_cache", ".mypy_cache"}
@@ -94,6 +95,13 @@ def _es_comando_seguro(command):
     if any(op in command for op in ("&", "|", ";", ">", "<", "`", "$(", "\n")):
         return False
     return bool(SEGUROS.match(command))
+
+
+def sin_cd(command, raiz):
+    """Quita el "cd <proyecto> &&" que anteponen los modelos: sobra y convertiría una prueba segura en un comando
+    encadenado. Solo se quita si el destino es la propia carpeta; lo que queda pasa por los mismos permisos."""
+    cd = re.match(r'^\s*cd\s+(?:/d\s+)?(?:"([^"%]+)"|([^\s"&%]+))\s*&&\s*', command, re.I)
+    return command[cd.end():] if cd and (raiz / (cd[1] or cd[2])).resolve() == raiz else command
 
 
 def _entorno():
@@ -169,6 +177,24 @@ def _bloque_tolerante(contenido, old_text):
     primera = next((l for l in pedidas if l.strip()), "")
     sangria = lambda t: t[:len(t) - len(t.lstrip())]
     return inicio, fin, sangria(lineas[i]), sangria(primera)
+
+
+def _tramo_parecido(contenido, old_text):
+    """Las líneas del archivo que más se parecen a old_text, numeradas ("" si nada se le parece)."""
+    buscadas = [l.strip() for l in old_text.strip("\n").splitlines()]
+    lineas = contenido.splitlines()
+    if not buscadas or len(lineas) > 4000:
+        return ""
+    comparador = difflib.SequenceMatcher(autojunk=False)
+    comparador.set_seq2("\n".join(buscadas))
+    mejor, donde = 0.5, None
+    for i in range(max(len(lineas) - len(buscadas) + 1, 1)):
+        comparador.set_seq1("\n".join(l.strip() for l in lineas[i:i + len(buscadas)]))
+        if comparador.quick_ratio() > mejor and comparador.ratio() > mejor:
+            mejor, donde = comparador.ratio(), i
+    if donde is None:
+        return ""
+    return "\n".join(f"{n:4}| {lineas[n - 1]}" for n in range(donde + 1, min(donde + len(buscadas), len(lineas)) + 1))
 
 
 def _reindentar(texto, sangria_pedida, sangria_real):
@@ -573,6 +599,10 @@ class Herramientas:
         tolerante = _bloque_tolerante(viejo, old_text) if (veces == 0 and old_text) else None
         if veces == 0 and tolerante is None:
             print(f"  {T['error']}✗ No se encontró el bloque exacto en {self.relativa(p)}{FIN}")
+            parecido = _tramo_parecido(viejo, old_text)
+            if parecido:
+                return ("Error: old_text no aparece en el archivo. El tramo más parecido es este; copia de él el texto "
+                        "exacto (sin los números de línea):\n" + parecido)
             return "Error: old_text no aparece en el archivo. Usa read_file y copia el texto exacto."
         if veces > 1:
             return f"Error: old_text aparece {veces} veces. Incluye más líneas alrededor para que sea único."
@@ -772,6 +802,7 @@ class Herramientas:
 
     def run_command(self, command):
         command = re.sub(r"""(git\s+commit\s+.*?-m\s+)'([^']*)'""", r'\1"\2"', command)
+        command = sin_cd(command, self.raiz)
         es_lectura = _es_comando_lectura_git(command)
         print(f"  {T['primario']}● Bash({NEGRITA}{command}{FIN}{T['primario']}){FIN}")
         if PELIGROSOS.search(command):
@@ -811,14 +842,21 @@ class Herramientas:
 
     def verificar(self):
         """Ejecuta el comando 'verificar' del archivo .cajos.json del proyecto (ej. {"verificar": "python -m unittest"}).
-        Devuelve None si no hay comando configurado, "OK" si pasó, o un texto que empieza por ERROR con la salida."""
+        Sin él, y si se cambió código, ejecuta las pruebas que detecte (solo las que run_command no pregunta).
+        Devuelve None si no hay nada que ejecutar, "OK" si pasó, o un texto que empieza por ERROR con la salida."""
         cfg = self.raiz / ".cajos.json"
         try:
             cmd = json.loads(cfg.read_text(encoding="utf-8")).get("verificar", "") if cfg.exists() else ""
         except (OSError, ValueError, AttributeError):
             cmd = ""
-        if not isinstance(cmd, str) or not cmd.strip():
-            return None
+        automatico = not (isinstance(cmd, str) and cmd.strip())
+        if automatico:
+            editados = [x.split(" (")[0] for x in self.registro_turno if x.startswith(("Editado", "Creado", "Sobrescrito"))]
+            if not any(Path(e).suffix in EXTENSIONES_CODIGO for e in editados):
+                return None
+            cmd = detectar_pruebas(self.raiz, list(self._recorrer(self.raiz)))[0]
+            if not cmd or not _es_comando_seguro(cmd):
+                return None
         cmd = cmd.strip()
         print(f"  {T['primario']}● Verificando({NEGRITA}{cmd}{FIN}{T['primario']}){FIN}")
         try:
@@ -829,6 +867,8 @@ class Herramientas:
             print(f"  {T['error']}  ⎿ La verificación tardó más de {TIMEOUT_VERIFICAR}s{FIN}")
             return f"ERROR: la verificación tardó más de {TIMEOUT_VERIFICAR} s."
         salida = (r.stdout + r.stderr).strip()
+        if automatico and re.search(r"\bRan 0 tests\b|\bno tests ran\b", salida):
+            return None
         if r.returncode == 0:
             print(f"  {T['acento']}  ⎿ Verificación OK{FIN}")
             self.registro_turno.append(f"Verificado con `{cmd}`: OK")
