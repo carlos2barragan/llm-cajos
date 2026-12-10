@@ -186,6 +186,8 @@ class Herramientas:
         self.redactar = False          # True cuando el modelo está en la nube: se ocultan claves en los resultados
         self.registro_turno = []
         self.tareas = []               # [(marca, texto)] del plan en curso: "x" hecha, ">" en curso, " " pendiente
+        self.permitidas = None         # None = todas; un subagente solo recibe las de lectura
+        self.subagente = None          # función(tarea) -> informe; la pone el Agente
 
     def limpiar_registro_turno(self):
         self.registro_turno = []
@@ -480,6 +482,17 @@ class Herramientas:
             return f"Error: no existe la skill {nombre}. Disponibles: {', '.join(skills) or 'ninguna'}"
         print(f"  {T['primario']}● Skill({NEGRITA}{habilidad.nombre}{FIN}{T['primario']}){FIN}")
         return instrucciones(habilidad)
+
+    def delegar(self, tarea):
+        """Un subagente de solo lectura investiga con su propio contexto y devuelve un informe corto."""
+        tarea = str(tarea).strip()
+        if not tarea or self.subagente is None:
+            return "Error: no hay subagente disponible o la tarea está vacía."
+        return self.subagente(tarea)
+
+    def esquemas(self):
+        """Las herramientas que se le ofrecen al modelo."""
+        return [e for e in ESQUEMAS if self.permitidas is None or e["function"]["name"] in self.permitidas]
 
     # ------------------------------------------------------------ plan y memoria
 
@@ -820,6 +833,8 @@ class Herramientas:
         funcion = getattr(self, nombre, None) if nombre in NOMBRES else None
         if funcion is None:
             return f"Error: no existe la herramienta {nombre}. Disponibles: {', '.join(NOMBRES)}"
+        if self.permitidas is not None and nombre not in self.permitidas:
+            return f"Error: la herramienta {nombre} no está disponible aquí (solo lectura)."
         try:
             resultado = str(funcion(**argumentos))
             if self.redactar:
@@ -893,6 +908,8 @@ ESQUEMAS = [
             {"tareas": ("string", "Todas las tareas, una por línea: [x] hecha, [>] en curso, [ ] pendiente")}, ["tareas"]),
     esquema("recordar", "Guarda en CAJOS.md un dato duradero del proyecto (convención, comando, decisión) o lo que el usuario pida recordar.",
             {"nota": ("string", "Una sola frase")}, ["nota"]),
+    esquema("delegar", "Encarga a un subagente de solo lectura una búsqueda o investigación amplia; devuelve un informe corto sin llenar tu contexto.",
+            {"tarea": ("string", "Qué debe averiguar, con todo lo necesario: no ve esta conversación")}, ["tarea"]),
     esquema("run_command", "Ejecuta comandos en Windows cmd.exe (git, python, etc.).",
             {"command": ("string", "El comando exacto a ejecutar")}, ["command"]),
 ]

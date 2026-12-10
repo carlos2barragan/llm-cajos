@@ -631,5 +631,65 @@ class TestTareasYMemoria(unittest.TestCase):
         self.assertIn("# Reglas", sistema)
 
 
+class TestSubagente(unittest.TestCase):
+    def test_investiga_con_contexto_limpio_y_sin_poder_modificar(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            Path(tmp, "app.py").write_text("x = 1\n", encoding="utf-8")
+            guion = iter([
+                ['<tool_call>{"name": "delegar", "arguments": {"tarea": "mira app.py"}}</tool_call>'],
+                ['<tool_call>{"name": "write_file", "arguments": {"path": "nuevo.txt", "content": "x"}}</tool_call>'],
+                ['<tool_call>{"name": "read_file", "arguments": {"path": "app.py"}}</tool_call>'],
+                ["app.py:1 define x."],
+                ["El subagente dice que app.py define x."],
+            ])
+            vistos = []
+
+            def generar(mensajes):
+                vistos.append(list(mensajes))
+                return next(guion)
+
+            h = Herramientas(tmp, preguntar=lambda p: "s")
+            agente = Agente(generar, h)
+            with silencio():
+                respuesta = agente.turno("¿qué hay en app.py? SECRETO-DEL-PADRE")
+            self.assertFalse(Path(tmp, "nuevo.txt").exists())
+        self.assertEqual(respuesta, "El subagente dice que app.py define x.")
+        self.assertEqual([m["role"] for m in vistos[1]], ["system", "user"])
+        self.assertEqual(vistos[1][1]["content"], "mira app.py")           # contexto limpio y sin muletas
+        self.assertIn("solo lectura", vistos[1][0]["content"])
+        self.assertIn("no está disponible", vistos[2][-1]["content"])       # no pudo escribir
+        self.assertEqual(vistos[4][-1]["content"], "INFORME DEL SUBAGENTE:\napp.py:1 define x.")
+        self.assertGreater(agente.total_salida, 0)
+
+    def test_el_subagente_solo_ofrece_herramientas_de_lectura(self):
+        vistos = []
+
+        class Enr:
+            modo, escalado, forzar_nube, ultimo = "local", False, False, None
+
+            def activo(self):
+                return type("P", (), {"contexto": 8000, "muletas": True})()
+
+            def generar(self, mensajes, herramientas=None, max_tokens=0):
+                vistos.append([e["function"]["name"] for e in herramientas])
+                if len(vistos) == 1:
+                    yield ("llamada", {"id": "1", "name": "delegar", "arguments": {"tarea": "busca"}})
+                else:
+                    yield ("texto", "listo")
+
+        with tempfile.TemporaryDirectory() as tmp:
+            enr = Enr()
+            agente = Agente(herramientas=Herramientas(tmp), enrutador=enr)
+            enr.forzar_nube = True
+            with silencio():
+                agente._delegar("otra")
+            self.assertTrue(enr.forzar_nube)   # delegar no deshace la elección del turno principal
+            vistos.clear()
+            with silencio():
+                agente.turno("investiga")
+        self.assertIn("delegar", vistos[0])
+        self.assertEqual(vistos[1], ["read_file", "list_dir", "repo_map", "search"])
+
+
 if __name__ == "__main__":
     unittest.main()

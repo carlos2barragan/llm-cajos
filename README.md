@@ -27,6 +27,7 @@ llm-cajos/
 │   │   ├── cli.py                 Comandos del chat y main()
 │   │   ├── agente.py              Bucle del agente: modelo -> herramientas -> verificación
 │   │   ├── herramientas.py        read_file, edit_file, run_command, git_sync...
+│   │   ├── habilidades.py         Skills: carga los SKILL.md (las incluidas están en skills/)
 │   │   ├── proveedores.py         Ollama, nube (API compatible con OpenAI) y servidor HF
 │   │   ├── arranque.py            Deja listos los proveedores al iniciar
 │   │   ├── interfaz.py            Colores, banners, selectores y reloj de la terminal
@@ -121,13 +122,14 @@ python -m unittest discover -s tests -t .         # tests, sin GPU
 ```
 
 - Arranca solo: escribe `cajos` y listo. Solo pregunta si confías en una carpeta la **primera** vez que entras en ella (la recuerda); el tema se cambia con `/tema` y se guarda. Si el modelo configurado no está descargado, usa el mejor que ya tengas en Ollama.
-- Herramientas del modelo: `project_overview`, `read_file`, `list_dir`, `repo_map`, `search`, `edit_file`, `write_file`, `run_command`, `git_sync`...
+- Herramientas del modelo: `project_overview`, `read_file`, `list_dir`, `repo_map`, `search`, `edit_file`, `write_file`, `run_command`, `git_sync`, `usar_habilidad`, `actualizar_tareas`, `recordar`, `delegar`...
 - **«revisa el proyecto»**: llama a `project_overview` (stack, git, archivos grandes, errores de sintaxis, **ejecuta las pruebas** y detecta problemas con `archivo:línea`: `except` silenciados, `shell=True`, argumentos mutables, rutas fijas...), lee solo los tramos que importan y entrega un informe priorizado (Crítico / Importante / Menor) con plan de acción. No edita nada hasta que le dices qué aplicar. «mejora el proyecto» sigue el mismo diagnóstico y luego aplica los cambios de más impacto, verificando con las pruebas.
 - Permisos: `s` (sí), `n` (no) o `t` (sí a todo durante la sesión). No puede salir de la carpeta del proyecto. `t` vale para editar código: los comandos, el commit/push y los cambios en `.cajos.json`, `CAJOS.md`, `.cajos/` y `.git/` se preguntan siempre.
 - **Skills** (instrucciones reutilizables): `/skills` las lista y `/nombre argumentos` lanza una (`/depurar el login falla`); el modelo también las carga solo cuando encajan. Vienen `crear-skill`, `depurar`, `pruebas` y `documentar`. Las tuyas van en `.cajos/skills/<nombre>/SKILL.md` (del proyecto) o `~/.cajos/skills/<nombre>/SKILL.md` (para todos); `/crear-skill` las escribe por ti. Formato: cabecera `name` y `description` entre `---`, debajo los pasos, y `$ARGUMENTS` donde va lo que escribas tras el nombre.
 - Comandos: `/ayuda`, `/modelo`, `/modo`, `/nube`, `/consumo`, `/tema`, `/nuevo`, `/recordar`, `/estado`, `/apagar`, `/salir`. `Ctrl+C` corta una respuesta.
 - Si el proyecto tiene un `CAJOS.md`, sus instrucciones se añaden al prompt (como `CLAUDE.md`).
 - **Plan de trabajo:** en tareas de varios pasos anota una lista (`actualizar_tareas`) que ves en pantalla; `/tareas` la vuelve a mostrar.
+- **Subagentes:** con `delegar`, otro agente de **solo lectura** investiga con su propio contexto y devuelve un informe corto, para no llenar el contexto principal.
 - **Memoria:** puede guardar datos del proyecto en `CAJOS.md` (`recordar`, o tú con `/recordar`); siempre pide permiso.
 - Si tiene un `.cajos.json` con `{"verificar": "comando de tests"}`, lo ejecuta solo al terminar los cambios.
 - Cerebro por defecto: un modelo local vía Ollama, con escalado opcional a la nube. Con `--local` carga
