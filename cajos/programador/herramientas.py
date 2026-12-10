@@ -76,8 +76,13 @@ def _es_comando_lectura_git(command):
     if not partes:
         return False
     for parte in partes:
-        # `--output` hace que git diff/log escriban archivos; un `&` suelto o un salto de línea encadenan otro comando.
-        if any(op in parte for op in ("|", ";", ">", "<", "&", "\n", "--output")):
+        # Un `&` suelto o un salto de línea encadenan otro comando.
+        if any(op in parte for op in ("|", ";", ">", "<", "&", "\n")):
+            return False
+        # `--output` hace que git diff/log escriban archivos. cmd.exe ignora ^ y comillas y expande %VAR%, y git
+        # acepta la opción abreviada: se mira el texto ya limpio.
+        limpia = re.sub(r"%[A-Za-z_][^%\s]*%|[\^\"]", "", parte)
+        if "--ou" in limpia:
             return False
         if not COMANDOS_LECTURA_GIT.match(parte):
             return False
@@ -215,7 +220,7 @@ class Herramientas:
             raise OperacionCancelada("Operación cancelada por el usuario.")
 
         if forzar:
-            eleccion = elegir_opcion(f"¿{accion}?", ["Sí, solo esta vez", "No, cancelar proceso"])
+            eleccion = elegir_opcion(f"¿{accion}?", ["Sí, solo esta vez", "No, cancelar proceso"], cancelar=1)
             if eleccion == 0:
                 return True
             raise OperacionCancelada("Operación cancelada por el usuario.")
@@ -725,11 +730,13 @@ class Herramientas:
             return "ERROR_GIT_ADD: " + (agregar.stderr or agregar.stdout).strip()
 
         # Nunca subir archivos con secretos: se sacan del commit y se avisa.
-        preparados = salida(git("diff", "--cached", "--name-only")).splitlines()
-        sensibles = [n for n in preparados if es_sensible(n)]
+        # -z: nombres sin entrecomillar; --no-renames: cada alta y cada borrado por separado.
+        campos = git("diff", "--cached", "--name-status", "--no-renames", "-z").stdout.split("\0")
+        sensibles = [n for estado_n, n in zip(campos[::2], campos[1::2])
+                     if es_sensible(n) and not estado_n.startswith("D")]   # dejar de versionar sí se respeta
         if sensibles:
             # Solo se sacan del commit: `git rm --cached` borraría del repositorio los que ya estaban versionados.
-            git("reset", "-q", "--", *sensibles)
+            git("reset", "-q", "--", *[f":(top,literal){n}" for n in sensibles])   # rutas desde la raíz del repo
             self.registro_turno.append("Excluidos del commit por sensibles: " + ", ".join(sensibles))
 
         # Revalidar tras staging para evitar decir que se hizo commit si no hay nada staged.

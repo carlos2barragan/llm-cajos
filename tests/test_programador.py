@@ -691,5 +691,85 @@ class TestSubagente(unittest.TestCase):
         self.assertEqual(vistos[1], ["read_file", "list_dir", "repo_map", "search"])
 
 
+class TestCorreccionesDeVerificacion(unittest.TestCase):
+    setUp = TestSeguridad.setUp
+    tearDown = TestSeguridad.tearDown
+    _git = TestSeguridad._git
+    _repo_con_remoto = TestSeguridad._repo_con_remoto
+
+    def test_dejar_de_versionar_un_sensible_si_se_sube(self):
+        self._repo_con_remoto()
+        self._git("rm", "-q", "--cached", "credentials.json")
+        (self.raiz / ".gitignore").write_text("credentials.json\n", encoding="utf-8")
+        self.respuesta = "s"
+        with silencio():
+            r = self.h.git_sync("chore: deja de versionar las credenciales")
+        self.assertIn("COMMIT_Y_PUSH_OK", r)
+        self.assertEqual(self._git("ls-files").split(), [".gitignore"])
+
+    def test_sensibles_en_subcarpeta_o_con_acentos_no_se_suben(self):
+        self._repo_con_remoto()
+        sub = self.raiz / "sub"
+        sub.mkdir()
+        (sub / ".env").write_text("A=1\n", encoding="utf-8")
+        (sub / "producción.pem").write_text("k\n", encoding="utf-8")
+        (sub / "app.py").write_text("x = 1\n", encoding="utf-8")
+        h = Herramientas(sub, preguntar=lambda p: "s")
+        with silencio():
+            r = h.git_sync("feat: sub")
+        self.assertIn("COMMIT_Y_PUSH_OK", r)
+        self.assertEqual(self._git("ls-files").split(), ["credentials.json", "sub/app.py"])
+
+    def test_output_disfrazado_pide_permiso(self):
+        for comando in ("git log -1 --out^put=.cajos.json", 'git log -1 --out"put"=a.txt', "git diff --outp=a.txt",
+                        "git log -1 --out%NADA%put=a.txt"):
+            with self.subTest(comando=comando), silencio(), self.assertRaises(OperacionCancelada):
+                self.h.run_command(comando)
+
+    def _delegar_y_seguir(self, llamada_del_subagente):
+        guion = iter([['<tool_call>{"name": "delegar", "arguments": {"tarea": "mira"}}</tool_call>'],
+                      llamada_del_subagente,
+                      ['<tool_call>{"name": "write_file", "arguments": {"path": "despues.txt", "content": "x"}}</tool_call>'],
+                      ["fin"]])
+
+        def generar(mensajes):
+            trozos = next(guion)
+            if trozos is None:
+                raise KeyboardInterrupt
+            return iter(trozos)
+
+        self.h.aprobar_todo = True
+        agente = Agente(generar, self.h)
+        with silencio():
+            self.assertEqual(agente.turno("investiga"), "")
+        self.assertFalse((self.raiz / "despues.txt").exists())
+        self.assertEqual(agente.mensajes[-1]["role"], "tool")
+
+    def test_cancelar_dentro_del_subagente_detiene_todo(self):
+        (self.raiz / ".env").write_text("A=1\n", encoding="utf-8")
+        self._delegar_y_seguir(['<tool_call>{"name": "read_file", "arguments": {"path": ".env"}}</tool_call>'])
+
+    def test_ctrl_c_en_el_subagente_detiene_todo(self):
+        self._delegar_y_seguir(None)
+
+    def test_sin_menu_de_consola_solo_un_si_aprueba_lo_forzado(self):
+        from unittest import mock
+        h = Herramientas(self.raiz)
+        for respuesta, aprueba in (("", True), ("1", True), ("s", True), ("n", False), ("no", False), ("2", False),
+                                   ("x", False)):
+            with self.subTest(respuesta=respuesta), silencio(), \
+                    mock.patch("sys.stdin.isatty", return_value=False), mock.patch("builtins.input", return_value=respuesta):
+                if aprueba:
+                    self.assertTrue(h.permiso("Subir", forzar=True))
+                else:
+                    with self.assertRaises(OperacionCancelada):
+                        h.permiso("Subir", forzar=True)
+
+    def test_con_reglas_cortas_las_notas_usan_todo_el_sitio(self):
+        notas = "".join(f"- nota {i:03}\n" for i in range(300))   # unos 3.300 caracteres
+        (self.raiz / "CAJOS.md").write_text("# Reglas\n\n## Notas aprendidas\n" + notas, encoding="utf-8")
+        self.assertIn("nota 100", Agente(lambda m: iter([""]), self.h).mensajes[0]["content"])
+
+
 if __name__ == "__main__":
     unittest.main()

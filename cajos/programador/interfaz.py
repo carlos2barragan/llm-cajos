@@ -149,9 +149,10 @@ def mostrar_cabecera_compacta(modelo_str, raiz):
 
 # ---------------------------------------------------------------- selector interactivo con flechas
 
-def elegir_opcion(pregunta, opciones, atajos=False):
+def elegir_opcion(pregunta, opciones, atajos=False, cancelar=None):
     """Selector visual con flechas ↑/↓ y Enter. Las teclas 1-9 saltan a esa opción.
-    Con atajos=True (menús de permiso de 3 opciones) también sirven [t] = sesión y [n] = cancelar."""
+    Con atajos=True (menús de permiso de 3 opciones) también sirven [t] = sesión y [n] = cancelar.
+    Con `cancelar` (índice de la opción segura), sin consola solo Enter, "s"/"sí" o el número aprueban."""
     if not sys.stdin.isatty() or os.name != "nt":
         if atajos and len(opciones) == 3:
             r = input(f"  {T['aviso']}❯ {pregunta} [Enter] sí / [t] sesión / [n] cancelar: {FIN}").strip().lower()
@@ -159,7 +160,11 @@ def elegir_opcion(pregunta, opciones, atajos=False):
         for i, texto in enumerate(opciones, 1):
             print(f"    {i}. {texto}")
         r = input(f"  {T['aviso']}❯ {pregunta} [1-{len(opciones)}, Enter = 1]: {FIN}").strip()
-        return int(r) - 1 if r.isdigit() and 1 <= int(r) <= len(opciones) else 0
+        if r.isdigit() and 1 <= int(r) <= len(opciones):
+            return int(r) - 1
+        if cancelar is not None and r.lower() not in ("", "s", "si", "sí", "y"):
+            return cancelar
+        return 0
 
     import msvcrt
     indice = 0

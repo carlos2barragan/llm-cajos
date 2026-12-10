@@ -136,7 +136,7 @@ def leer_memoria(raiz):
     texto = f.read_text(encoding="utf-8")
     if len(texto) > MAX_MEMORIA:   # las notas van al final: se reserva sitio para las últimas
         reglas, marca, notas = texto.partition("## Notas aprendidas")
-        notas = "\n…\n" + marca + notas[-1200:] if marca else ""
+        notas = "\n…\n" + marca + notas[-max(1200, MAX_MEMORIA - len(reglas)):] if marca else ""
         texto = reglas[:MAX_MEMORIA - len(notas)] + notas
     return "\n\nInstrucciones del proyecto (CAJOS.md):\n" + texto
 
@@ -338,9 +338,11 @@ class Agente:
         sub = Agente(self.generar, h, self.contador_tokens, self.limite_contexto, self.enr, self.max_tokens,
                      es_subagente=True)
         print(f"  {T['primario']}● Subagente({NEGRITA}{tarea[:80]}{FIN}{T['primario']}){FIN}")
-        informe = sub.turno(tarea, guia="")
-        self.total_entrada += sub.total_entrada
-        self.total_salida += sub.total_salida
+        try:
+            informe = sub.turno(tarea, guia="")
+        finally:
+            self.total_entrada += sub.total_entrada
+            self.total_salida += sub.total_salida
         print(f"  {T['tenue']}  ⎿ Subagente terminado{FIN}")
         return "INFORME DEL SUBAGENTE:\n" + (informe or "(no llegó a un informe)")
 
@@ -495,6 +497,8 @@ class Agente:
                         elif tipo == "llamada":
                             nativas.append(dato)
                 except KeyboardInterrupt:
+                    if self.es_subagente:
+                        raise   # lo atiende el agente principal, que detiene el turno entero
                     impresor.terminar()
                     self._mostrar_retenido(impresor, respuesta)
                     reloj = None
@@ -597,7 +601,9 @@ class Agente:
                         return ""
                     try:
                         resultado = self.h.ejecutar(l["name"], l["arguments"])
-                    except OperacionCancelada:
+                    except (OperacionCancelada, KeyboardInterrupt):
+                        if self.es_subagente:
+                            raise
                         print(f"  {T['error']}✗ Proceso cancelado por ti.{FIN}")
                         self.mensajes.append({"role": "tool", "tool_call_id": l["id"],
                                               "content": "El usuario canceló toda la operación."})
