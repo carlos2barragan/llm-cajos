@@ -216,12 +216,39 @@ class Herramientas:
         self.aprobar_todo = False
         self.redactar = False          # True cuando el modelo está en la nube: se ocultan claves en los resultados
         self.registro_turno = []
+        self.diario = []               # [(ruta, copia previa o None si el archivo es nuevo)] del turno en curso
+        self.diario_previo = []        # lo mismo del último turno que cambió algo, para /deshacer
+        self.auto_revertir = False     # modo /auto: si la verificación final falla, se deshace el turno solo
         self.tareas = []               # [(marca, texto)] del plan en curso: "x" hecha, ">" en curso, " " pendiente
         self.permitidas = None         # None = todas; un subagente solo recibe las de lectura
         self.subagente = None          # función(tarea) -> informe; la pone el Agente
 
     def limpiar_registro_turno(self):
         self.registro_turno = []
+        if self.diario:
+            self.diario_previo = self.diario
+        self.diario = []
+
+    def deshacer(self):
+        """Deshace los archivos tocados en el último turno que cambió algo. Devuelve un texto con lo hecho."""
+        entradas = self.diario or self.diario_previo
+        if not entradas:
+            return "No hay cambios que deshacer."
+        hechos = []
+        for p, copia in reversed(entradas):
+            try:
+                if copia is not None:
+                    p.parent.mkdir(parents=True, exist_ok=True)
+                    shutil.copy2(copia, p)
+                    hechos.append(f"restaurado {self.relativa(p)}")
+                elif p.exists():
+                    p.unlink()
+                    hechos.append(f"eliminado {self.relativa(p)} (lo creó cajos)")
+            except OSError as e:
+                hechos.append(f"NO se pudo revertir {self.relativa(p)}: {e}")
+        self.diario, self.diario_previo = [], []
+        self.registro_turno = []
+        return "Deshecho: " + "; ".join(hechos) + "."
 
     def ruta(self, texto):
         p = Path(texto or ".")
@@ -314,7 +341,7 @@ class Herramientas:
 
     def _respaldar(self, p):
         if not p.exists():
-            return
+            return None
         carpeta_bak = self.raiz / ".cajos_backups"
         carpeta_bak.mkdir(exist_ok=True)
         marca = datetime.now().strftime("%Y%m%d_%H%M%S_%f")
@@ -322,6 +349,7 @@ class Herramientas:
         while destino.exists():   # el reloj de Windows es poco fino: dos escrituras pueden caer en la misma marca
             destino, n = carpeta_bak / f"{p.stem}_{marca}_{n}{p.suffix}.bak", n + 1
         shutil.copy2(p, destino)
+        return destino
 
     def _validar_python(self, p, contenido):
         if p.suffix != ".py":
@@ -576,10 +604,13 @@ class Herramientas:
             return error_sintaxis
         existia = p.exists()
         viejo, eol = self._leer_texto(p) if existia else ("", "\n")
+        if existia and viejo == content:
+            return (f"Sin cambios: el contenido de {self.relativa(p)} es idéntico al que ya tiene. "
+                    "Repetirlo no arregla nada: lee el error de la última ejecución y cambia la línea que lo causa.")
         print(f"  {T['primario']}● {'Write' if existia else 'Create'}({self.relativa(p)}){FIN}")
         agregadas, eliminadas = self.mostrar_diff_claude(viejo, content, self.relativa(p))
         self._permiso_archivo(f"Guardar {self.relativa(p)}", p)
-        self._respaldar(p)
+        self.diario.append((p, self._respaldar(p)))
         p.parent.mkdir(parents=True, exist_ok=True)
         self._escribir_texto(p, content, eol)
         accion = "Sobrescrito" if existia else "Creado"
@@ -622,7 +653,7 @@ class Herramientas:
         print(f"  {T['primario']}● Update({self.relativa(p)}){FIN}")
         agregadas, eliminadas = self.mostrar_diff_claude(viejo, nuevo, self.relativa(p))
         self._permiso_archivo(f"Aplicar el cambio en {self.relativa(p)}", p)
-        self._respaldar(p)
+        self.diario.append((p, self._respaldar(p)))
         self._escribir_texto(p, nuevo, eol)
         self.registro_turno.append(f"Editado {self.relativa(p)} (+{agregadas} / -{eliminadas} líneas)")
         print(f"  {T['acento']}✓ Editado {self.relativa(p)}{FIN}")
@@ -642,9 +673,11 @@ class Herramientas:
         self._permiso_archivo(f"{verbo} {nombres}", *((origen, destino) if mover else (destino,)))
         destino.parent.mkdir(parents=True, exist_ok=True)
         if mover:
-            self._respaldar(origen)
+            self.diario.append((origen, self._respaldar(origen)))
+            self.diario.append((destino, None))
             shutil.move(str(origen), str(destino))
         else:
+            self.diario.append((destino, None))
             shutil.copy2(origen, destino)
         hecho = f"{'Movido' if mover else 'Copiado'} {nombres}"
         self.registro_turno.append(hecho)
@@ -862,6 +895,9 @@ class Herramientas:
         try:
             with Temporizador("Verificando cambios"):
                 codigo, salida = ejecutar_con_limite(cmd, self.raiz, TIMEOUT_VERIFICAR)
+        except OSError as e:
+            print(f"  {T['error']}  ⎿ No se pudo lanzar la verificación: {e}{FIN}")
+            return None if automatico else f"ERROR: no se pudo ejecutar `{cmd}`: {e}"
         except subprocess.TimeoutExpired:
             print(f"  {T['error']}  ⎿ La verificación tardó más de {TIMEOUT_VERIFICAR}s{FIN}")
             if automatico:   # nadie pidió esa verificación: una batería lenta no es un fallo que haya que arreglar
@@ -869,13 +905,15 @@ class Herramientas:
                 return None
             return f"ERROR: la verificación tardó más de {TIMEOUT_VERIFICAR} s."
         salida = salida.strip()
-        if automatico and re.search(r"\bRan 0 tests\b|\bno tests ran\b", salida):
+        if re.search(r"\bRan 0 tests\b|\bno tests ran\b", salida):
+            print(f"  {T['aviso']}  ⎿ No se ejecutó ninguna prueba{FIN}")
             return None
         if codigo == 0:
             print(f"  {T['acento']}  ⎿ Verificación OK{FIN}")
             self.registro_turno.append(f"Verificado con `{cmd}`: OK")
             return "OK"
         print(f"  {T['error']}  ⎿ La verificación falló (código {codigo}){FIN}")
+        salida = redactar_secretos(salida) if self.redactar else salida
         return f"ERROR (código {codigo}):\n" + recortar_cola(salida, 2500)
 
     def ejecutar(self, nombre, argumentos):

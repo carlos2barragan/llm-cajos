@@ -6,6 +6,8 @@ import os
 import shutil
 import subprocess
 import sys
+import traceback
+from datetime import datetime
 from pathlib import Path
 
 os.environ["TORCH_LOGS"] = "-all"
@@ -225,8 +227,16 @@ def main():
             if enr is not None:
                 print(f"  {T['tenue']}● {descripcion_activa(enr)}{FIN}")
             continue
+        if texto == "/deshacer":
+            print(f"  {T['aviso']}{agente.h.deshacer()}{FIN}")
+            continue
+        if texto in ("/auto", "/auto off"):
+            activar = texto == "/auto"
+            agente.h.aprobar_todo = agente.h.auto_revertir = activar
+            print(f"  {T['aviso']}Modo autónomo {'ACTIVADO: aplica cambios sin preguntar (la configuración sigue preguntando) y deshace el turno si la verificación final falla. /deshacer lo revierte a mano.' if activar else 'desactivado.'}{FIN}")
+            continue
         if texto in ("/ayuda", "/help"):
-            print(f"  {T['tenue']}Comandos: /modelo, /modo, /nube, /consumo, /tema, /nuevo, /recordar, /estado, /apagar, /salir{FIN}")
+            print(f"  {T['tenue']}Comandos: /modelo, /modo, /nube, /consumo, /tema, /nuevo, /recordar, /estado, /auto, /deshacer, /apagar, /salir{FIN}")
             print(f"  {T['tenue']}/skills lista las skills; /nombre argumentos lanza una (ej. /depurar el login falla). /tareas muestra el plan en curso.{FIN}")
             print(f"  {T['tenue']}Empieza un mensaje con ! para que ese turno lo resuelva la nube (ej. !refactoriza el servidor).{FIN}")
             print(f"  {T['tenue']}Verificación automática: crea .cajos.json en tu proyecto con {{\"verificar\": \"comando de tests\"}}.{FIN}")
@@ -237,5 +247,21 @@ def main():
                     agente.turno(texto)
             except KeyboardInterrupt:
                 print(f"\n  {T['aviso']}(interrumpido){FIN}")
+            except Exception as e:   # un fallo en un turno no debe cerrar cajos ni perder la sesión
+                agente.cerrar_llamadas_pendientes()
+                registro = _guardar_error()
+                print(f"\n  {T['error']}✗ Error inesperado: {type(e).__name__}: {e}{FIN}")
+                print(f"  {T['tenue']}cajos sigue abierto; puedes repetir la petición. Detalle en {registro}{FIN}")
     print(f"  {T['tenue']}🐸 Hasta luego.{FIN}")
+
+
+def _guardar_error():
+    """Añade el traceback a ~/.cajos_errores.log para poder diagnosticar el fallo después."""
+    ruta = Path.home() / ".cajos_errores.log"
+    try:
+        with open(ruta, "a", encoding="utf-8") as f:
+            f.write(f"\n=== {datetime.now():%Y-%m-%d %H:%M:%S} ===\n{traceback.format_exc()}")
+    except OSError:
+        return "(no se pudo guardar el registro)"
+    return ruta
 

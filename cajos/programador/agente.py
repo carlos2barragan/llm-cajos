@@ -16,6 +16,7 @@ MAX_PASOS = 30
 MAX_TOKENS_RESPUESTA = 4096
 MAX_VERIFICACIONES = 2
 MAX_MEMORIA = 3000
+MAX_REINTENTOS = 2   # cortes de conexión con el modelo que se reintentan antes de rendirse
 NO_INSPECCIONAN = ("actualizar_tareas", "recordar", "usar_habilidad")   # no cuentan como haber mirado el proyecto
 
 
@@ -503,6 +504,7 @@ class Agente:
         contador_ids = 0
         cortes = 0
         relecturas = 0   # veces que se perdona repetir porque se recortó el contexto
+        reintentos = 0
         peticion = {"role": "user", "content": orden}
         self.mensajes.append(peticion)
 
@@ -537,8 +539,10 @@ class Agente:
                 reloj.__enter__()
                 impresor, respuesta, nativas = ImpresorEnVivo(reloj), "", []
                 cortada = False
-                if exigir_inspeccion and inspecciones < MIN_INSPECCION:
-                    impresor.callado = True   # una opinión sin inspeccionar no se muestra: se pide inspeccionar primero
+                verificacion_pendiente = self.h.hubo_ediciones()
+                if verificacion_pendiente or (exigir_inspeccion and inspecciones < MIN_INSPECCION):
+                    # El borrador no es un informe: puede afirmar que pasó antes de ejecutar las pruebas.
+                    impresor.callado = True
                 try:
                     for tipo, dato in (self._eventos(herramientas=None) if cierre_forzado else self._eventos()):
                         if tipo == "texto":
@@ -557,7 +561,8 @@ class Agente:
                     if self.es_subagente:
                         raise   # lo atiende el agente principal, que detiene el turno entero
                     impresor.terminar()
-                    self._mostrar_retenido(impresor, respuesta)
+                    if not verificacion_pendiente:
+                        self._mostrar_retenido(impresor, respuesta)
                     reloj = None
                     tok_out = self._contar_tokens_texto(respuesta)
                     tok_out_turno += tok_out
@@ -570,7 +575,15 @@ class Agente:
                     reloj = None
                     if self._escalar("el modelo local falló"):
                         continue
-                    self._mostrar_retenido(impresor, respuesta)
+                    if e.recuperable and reintentos < MAX_REINTENTOS:
+                        # Lo que llegó a medias no se guarda: el paso se repite con la conversación intacta.
+                        reintentos += 1
+                        print(f"\n  {T['aviso']}⚠ {e}{FIN}")
+                        print(f"  {T['aviso']}↻ Reintentando ({reintentos}/{MAX_REINTENTOS})…{FIN}")
+                        time.sleep(2 * reintentos)
+                        continue
+                    if not verificacion_pendiente:
+                        self._mostrar_retenido(impresor, respuesta)
                     print(f"  {T['error']}✗ {e}{FIN}")
                     self._imprimir_resumen_turno(tok_in_turno, tok_out_turno, time.perf_counter() - inicio_turno)
                     return ""
@@ -587,7 +600,7 @@ class Agente:
                 else:
                     limpio, llamadas = extraer_llamadas(respuesta)
 
-                # Una respuesta final larga que se corta ya está en pantalla: repetirla solo gastaría tiempo.
+                # Si se cortó una respuesta corta o una llamada, deja que el modelo lo intente de nuevo.
                 if (cortada and cortes < 2 and all(l["name"] == "_invalida" for l in llamadas)
                         and (llamadas or len(limpio) < 600)):
                     cortes += 1
@@ -623,22 +636,31 @@ class Agente:
                         self.mensajes.append({"role": "assistant", "content": respuesta.strip()})
                         self.mensajes.append({"role": "user", "content": "ERROR: No ejecutaste ninguna herramienta. Llama ahora a la que corresponda."})
                         continue
-                    # Verificación automática: si el modelo editó archivos y el proyecto define un comando
-                    # de prueba en .cajos.json, se ejecuta aquí y el error real vuelve al modelo para que lo corrija.
-                    if self.h.hubo_ediciones() and verificaciones < MAX_VERIFICACIONES:
+                    cierre = limpio
+                    if verificacion_pendiente:
                         verificaciones += 1
                         veredicto = self.h.verificar()
                         if veredicto and veredicto.startswith("ERROR"):
-                            self.mensajes.append({"role": "assistant", "content": respuesta.strip()})
-                            self.mensajes.append({"role": "user", "content": (
-                                "La verificación automática del proyecto falló:\n" + veredicto +
-                                "\nCorrige el problema con las herramientas y vuelve a intentarlo.")})
-                            continue
-                    if limpio and not impresor.imprimio_algo:
-                        print(f"  {T['texto']}{NEGRITA}●{FIN} {T['texto']}{limpio}{FIN}")
-                    self.mensajes.append({"role": "assistant", "content": respuesta.strip()})
+                            if verificaciones < MAX_VERIFICACIONES:
+                                self.mensajes.append({"role": "user", "content": (
+                                    "La verificación automática del proyecto falló:\n" + veredicto +
+                                    "\nCorrige el problema con las herramientas y vuelve a intentarlo.")})
+                                continue
+                            # Tras agotar los intentos, el resultado del ejecutor manda, no el borrador.
+                            if self.h.auto_revertir:
+                                cierre = ("Verificación automática fallida: " + self.h.deshacer() +
+                                          " El proyecto quedó como estaba.\n" + veredicto)
+                            else:
+                                cierre = "Hay cambios pendientes de corregir. Verificación automática fallida:\n" + veredicto
+                        else:
+                            estado = ("Verificación automática: OK." if veredicto == "OK"
+                                      else "Verificación automática: sin comprobar.")
+                            cierre = f"{estado}\n\n{limpio}" if limpio else estado
+                    if cierre and not impresor.imprimio_algo:
+                        print(f"  {T['texto']}{NEGRITA}●{FIN} {T['texto']}{cierre}{FIN}")
+                    self.mensajes.append({"role": "assistant", "content": cierre})
                     self._imprimir_resumen_turno(tok_in_turno, tok_out_turno, time.perf_counter() - inicio_turno)
-                    return respuesta.strip()
+                    return cierre
 
                 uso_herramienta = True
                 validas = [l for l in llamadas if l["name"] != "_invalida"]
@@ -694,6 +716,15 @@ class Agente:
             self.h.permitidas = permitidas_antes
             if reloj is not None:
                 reloj.__exit__()
+
+    def cerrar_llamadas_pendientes(self, motivo="Interrumpido por un error interno de cajos."):
+        """Tras un fallo inesperado, toda llamada anunciada recibe un resultado: si no, la API rechaza el siguiente turno."""
+        respondidas = {m.get("tool_call_id") for m in self.mensajes if m.get("role") == "tool"}
+        for m in list(self.mensajes):
+            for tc in m.get("tool_calls") or []:
+                if tc.get("id") and tc["id"] not in respondidas:
+                    self.mensajes.append({"role": "tool", "tool_call_id": tc["id"], "content": motivo})
+                    respondidas.add(tc["id"])
 
     def _informe_atasco(self, motivo):
         """Cuando el turno se corta no se calla: dice qué cambió y si quedó funcionando (lo comprueba el arnés)."""

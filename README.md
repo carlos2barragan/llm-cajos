@@ -132,6 +132,8 @@ python -m unittest discover -s tests -t .         # tests, sin GPU
 - **Subagentes:** con `delegar`, otro agente de **solo lectura** investiga con su propio contexto y devuelve un informe corto, para no llenar el contexto principal.
 - **Memoria:** puede guardar datos del proyecto en `CAJOS.md` (`recordar`, o tú con `/recordar`); siempre pide permiso.
 - Si tiene un `.cajos.json` con `{"verificar": "comando de tests"}`, lo ejecuta solo al terminar los cambios. Sin él, si cambió código y detecta pruebas conocidas (pytest, unittest, `npm test`, cargo, go), las ejecuta igual.
+- **Resultado comprobable:** después de editar, cajos espera el resultado del verificador antes de mostrar su respuesta final. Distingue `OK`, `sin comprobar` (por ejemplo, cero pruebas) y fallo. Si agota sus intentos, muestra el error de la última comprobación.
+- **Rediseñar sin romper nada:** cada archivo que toca se respalda antes. `/deshacer` revierte el último turno (restaura lo editado y borra lo que cajos creó). `/auto` lo deja programar solo: aplica sin preguntar (la configuración sigue pidiendo permiso) y, si la verificación final falla, deshace el turno él mismo. `/auto off` lo apaga. Solo cubre los archivos que cajos escribe, no lo que cambie un comando de `run_command`.
 - **Contexto:** antes de cada consulta recorta los resultados viejos para que una tarea larga no desborde los 16k.
 - **Revisar es de solo lectura:** si pides revisar el proyecto sin pedir cambios, cajos no tiene herramientas de escritura en ese turno.
 - **Medir si programa mejor:** `python -m scripts.evaluar_agente` le pone tareas reales en carpetas temporales con el modelo de verdad y dice cuántas resuelve.

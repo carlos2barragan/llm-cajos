@@ -7,6 +7,7 @@
 # El Enrutador decide a quién preguntar según el modo (local | auto | nube). En "auto" cajos empieza
 # con el modelo local y escala a la nube cuando el local falla. Sin dependencias: solo la biblioteca estándar.
 import copy
+import http.client
 import json
 import os
 import subprocess
@@ -410,6 +411,10 @@ class ProveedorOpenAI(Proveedor):
                             actual["args"] = json.dumps(argumentos, ensure_ascii=False)
                         elif argumentos:
                             actual["args"] += argumentos
+        except (OSError, http.client.HTTPException) as e:
+            # Ollama se reinicia, se queda sin VRAM o corta la conexión a mitad de la respuesta.
+            raise ErrorProveedor(f"{self.etiqueta}: se cortó la conexión a mitad de la respuesta "
+                                 f"({type(e).__name__}: {e})", recuperable=True)
         finally:
             resp.close()
 
@@ -497,11 +502,19 @@ class ProveedorCajosHF(Proveedor):
             for linea in resp:
                 if not linea.strip():
                     continue
-                evento = json.loads(linea.decode("utf-8"))
+                try:
+                    evento = json.loads(linea.decode("utf-8", errors="replace"))
+                except ValueError:
+                    continue
+                if not isinstance(evento, dict):
+                    continue
                 if "error" in evento:
                     raise ErrorProveedor(str(evento["error"]))
                 if "trozo" in evento:
                     yield ("texto", evento["trozo"])
+        except (OSError, http.client.HTTPException) as e:
+            raise ErrorProveedor(f"Se cortó la conexión con el servidor local de cajos ({type(e).__name__}: {e})",
+                                 recuperable=True)
         finally:
             resp.close()
 

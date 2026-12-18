@@ -21,7 +21,7 @@ from cajos.programador.arranque import elegir_instalado
 from cajos.programador.cli import atender_extension
 from cajos.programador.habilidades import cargar_habilidades, guia_de_comando
 from cajos.programador.herramientas import Herramientas, OperacionCancelada, es_configuracion, extraer_llamadas
-from cajos.programador.proveedores import ProveedorOpenAI
+from cajos.programador.proveedores import ErrorProveedor, ProveedorOpenAI
 from cajos.programador.vision_proyecto import detectar_pruebas
 from scripts.evaluar_agente import HerramientasDePrueba
 from scripts.observar_agente import copiar
@@ -779,6 +779,108 @@ class TestCorreccionesDeVerificacion(unittest.TestCase):
         self.assertIn("nota 100", Agente(lambda m: iter([""]), self.h).mensajes[0]["content"])
 
 
+class TestInformeDeVerificacion(unittest.TestCase):
+    def ejecutar_turno(self, cuerda, *respuestas):
+        with tempfile.TemporaryDirectory() as temporal:
+            raiz = Path(temporal)
+            h = Herramientas(raiz, preguntar=lambda _: "s")
+            h.aprobar_todo = True
+            if cuerda is not None:
+                (raiz / ".cajos.json").write_text(
+                    json.dumps({"verificar": f'"{sys.executable}" -B -m unittest discover'}), encoding="utf-8")
+                (raiz / "test_cambio.py").write_text(cuerda, encoding="utf-8")
+            guion = iter(respuestas)
+            agente = Agente(lambda _: iter([next(guion)]), h)
+            with silencio() as salida, mock.patch("cajos.programador.agente.registrar_consumo"):
+                informe = agente.turno("Ajusta el ejercicio", guia="")
+            return informe, sin_ansi(salida.getvalue()), agente.mensajes
+
+    @staticmethod
+    def editar(valor):
+        return '<tool_call>' + json.dumps(
+            {"name": "write_file", "arguments": {"path": "ejercicio.py", "content": f"valor = {valor}\n"}}
+        ) + '</tool_call>'
+
+    PRUEBA = """import unittest
+from ejercicio import valor
+
+class TestEjercicio(unittest.TestCase):
+    def test_valor(self):
+        self.assertEqual(valor, 2)
+"""
+
+    def test_borrador_con_falso_ok_no_sale_y_puede_corregir(self):
+        informe, consola, _ = self.ejecutar_turno(
+            self.PRUEBA, self.editar(1), "BORRADOR: todo pasó", self.editar(2), "Ejercicio corregido.")
+        self.assertNotIn("BORRADOR", consola)
+        self.assertTrue(informe.startswith("Verificación automática: OK."))
+        self.assertLess(consola.index("Verificación OK"), consola.index("Ejercicio corregido."))
+
+    def test_dos_fallos_muestran_error_real_no_resumen_inventado(self):
+        informe, consola, mensajes = self.ejecutar_turno(
+            self.PRUEBA, self.editar(1), "BORRADOR uno", self.editar(0), "BORRADOR dos: pasó")
+        self.assertNotIn("BORRADOR", consola)
+        self.assertEqual(consola.count("Verificando("), 2)
+        self.assertIn("Verificación automática fallida", informe)
+        self.assertIn("AssertionError: 0 != 2", informe)
+        self.assertEqual(mensajes[-1]["content"], informe)
+
+    def test_configurada_pero_cero_pruebas_no_es_exito(self):
+        informe, consola, _ = self.ejecutar_turno("", self.editar(2), "Ejercicio actualizado.")
+        self.assertIn("sin comprobar", informe)
+        self.assertIn("No se ejecutó ninguna prueba", consola)
+        self.assertNotIn("Verificación OK", consola)
+
+    def test_sin_pruebas_detectadas_no_afirma_exito(self):
+        informe, _, _ = self.ejecutar_turno(None, self.editar(2), "Ejercicio actualizado.")
+        self.assertIn("sin comprobar", informe)
+
+
+class TestDeshacer(unittest.TestCase):
+    def test_deshacer_restaura_editados_y_borra_creados(self):
+        with tempfile.TemporaryDirectory() as t:
+            raiz = Path(t)
+            (raiz / "a.txt").write_text("original\n", encoding="utf-8")
+            h = Herramientas(raiz, preguntar=lambda _: "s")
+            h.aprobar_todo = True
+            with silencio():
+                h.write_file("a.txt", "cambiado\n")
+                h.write_file("nuevo.txt", "hola\n")
+                h.limpiar_registro_turno()          # el turno termina; /deshacer aún lo alcanza
+                aviso = h.deshacer()
+            self.assertEqual((raiz / "a.txt").read_text(encoding="utf-8"), "original\n")
+            self.assertFalse((raiz / "nuevo.txt").exists())
+            self.assertIn("Deshecho", aviso)
+            self.assertIn("No hay cambios", h.deshacer())
+
+    def test_reescribir_igual_no_escribe_y_avisa(self):
+        with tempfile.TemporaryDirectory() as t:
+            raiz = Path(t)
+            (raiz / "a.txt").write_text("igual\n", encoding="utf-8")
+            h = Herramientas(raiz, preguntar=lambda _: "n")   # si pidiera permiso, cancelaría
+            with silencio():
+                r = h.write_file("a.txt", "igual\n")
+            self.assertTrue(r.startswith("Sin cambios"))
+            self.assertFalse(h.hubo_ediciones())
+            self.assertEqual(h.diario, [])
+
+    def test_auto_revierte_si_la_verificacion_final_falla(self):
+        with tempfile.TemporaryDirectory() as t:
+            raiz = Path(t)
+            (raiz / ".cajos.json").write_text(json.dumps(
+                {"verificar": f'"{sys.executable}" -B -m unittest discover'}), encoding="utf-8")
+            (raiz / "test_cambio.py").write_text(TestInformeDeVerificacion.PRUEBA, encoding="utf-8")
+            (raiz / "ejercicio.py").write_text("valor = 2\n", encoding="utf-8")
+            h = Herramientas(raiz, preguntar=lambda _: "s")
+            h.aprobar_todo = h.auto_revertir = True
+            guion = iter([TestInformeDeVerificacion.editar(1), "uno", TestInformeDeVerificacion.editar(0), "dos"])
+            agente = Agente(lambda _: iter([next(guion)]), h)
+            with silencio(), mock.patch("cajos.programador.agente.registrar_consumo"):
+                informe = agente.turno("Rediseña", guia="")
+            self.assertEqual((raiz / "ejercicio.py").read_text(encoding="utf-8"), "valor = 2\n")
+            self.assertIn("quedó como estaba", informe)
+
+
 class TestProgramaMejor(unittest.TestCase):
     def setUp(self):
         self.tmp = tempfile.TemporaryDirectory()
@@ -1040,6 +1142,67 @@ class TestProgramaMejor(unittest.TestCase):
         estado = subprocess.run(["git", "diff"], cwd=copia, capture_output=True, text=True).stdout
         self.assertIn("x = 1", historial)
         self.assertNotIn("secreto-del-historial", historial + estado)
+
+
+class TestNoSeCae(unittest.TestCase):
+    """Un corte de Ollama a mitad de una respuesta larga (p. ej. reescribiendo un CSS) cerraba cajos entero."""
+
+    def test_corte_a_mitad_del_streaming_es_error_controlado(self):
+        import socket
+        import threading
+
+        servidor = socket.socket()
+        servidor.bind(("127.0.0.1", 0))
+        servidor.listen()
+
+        def atender():
+            c, _ = servidor.accept()
+            c.recv(65536)
+            c.sendall(b"HTTP/1.1 200 OK\r\nContent-Type: text/event-stream\r\nTransfer-Encoding: chunked\r\n\r\n")
+            linea = b'data: {"choices":[{"delta":{"content":"Voy a reescribir el CSS"}}]}\n\n'
+            c.sendall(hex(len(linea))[2:].encode() + b"\r\n" + linea + b"\r\n")
+            c.close()   # se corta sin terminar el chunked
+
+        threading.Thread(target=atender, daemon=True).start()
+        prov = ProveedorOpenAI("local", {"url": f"http://127.0.0.1:{servidor.getsockname()[1]}/v1",
+                                         "modelo": "x", "timeout": 5})
+        try:
+            with self.assertRaises(ErrorProveedor) as ctx:
+                list(prov.generar([{"role": "user", "content": "hola"}]))
+        finally:
+            servidor.close()
+        self.assertTrue(ctx.exception.recuperable)
+
+    def test_el_agente_reintenta_tras_un_corte(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            intentos = []
+
+            def generar(mensajes):
+                intentos.append(1)
+                if len(intentos) == 1:
+                    def roto():
+                        yield "empiezo a responder"
+                        raise ErrorProveedor("se cortó la conexión", recuperable=True)
+                    return roto()
+                return iter(["Listo."])
+
+            agente = Agente(generar, Herramientas(tmp))
+            with silencio(), mock.patch("cajos.programador.agente.time.sleep"):
+                respuesta = agente.turno("hola")
+        self.assertEqual(respuesta, "Listo.")
+        self.assertEqual(len(intentos), 2)
+        self.assertNotIn("empiezo a responder", json.dumps(agente.mensajes, ensure_ascii=False))
+
+    def test_cerrar_llamadas_pendientes_deja_la_conversacion_valida(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            agente = Agente(lambda m: iter(["x"]), Herramientas(tmp))
+            agente.mensajes.append({"role": "assistant", "content": "", "tool_calls": [
+                {"id": "a", "type": "function", "function": {"name": "read_file", "arguments": {}}},
+                {"id": "b", "type": "function", "function": {"name": "read_file", "arguments": {}}}]})
+            agente.mensajes.append({"role": "tool", "tool_call_id": "a", "content": "ok"})
+            agente.cerrar_llamadas_pendientes()
+        respondidas = [m["tool_call_id"] for m in agente.mensajes if m["role"] == "tool"]
+        self.assertEqual(sorted(respondidas), ["a", "b"])
 
 
 if __name__ == "__main__":
