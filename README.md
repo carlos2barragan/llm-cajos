@@ -171,3 +171,13 @@ Hugging Face la primera vez.
   sus condiciones para uso comercial).
 - **El Quijote**: dominio público, vía Project Gutenberg.
 - **TinyStories**: dataset de Eldan y Li (2023).
+
+## Tutor para Forja
+
+Activa el entorno virtual y ejecuta `python -m cajos.chat.web`. Comprueba que el chat
+esté en http://127.0.0.1:7860. Desde Forja abre un reto y elige el tipo de ayuda.
+El chat carga un borrador editable. Pulsa Enviar para consultar al modelo.
+
+También puedes escribir `/forja pista`, `/forja ejemplo` o `/forja práctica` en la
+primera línea y el enunciado debajo. El modo se mantiene durante las preguntas
+siguientes. Usa `/normal` para salir o empieza un chat nuevo para borrar el contexto.

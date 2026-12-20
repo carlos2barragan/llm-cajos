@@ -6,6 +6,7 @@
 # La cabecera muestra la genealogía de llm-cajos: cuántos parámetros tuvo cada
 # generación y un texto real que escribió cada una.
 import gradio as gr
+from .tutor import DRAFT_JS, tutoring
 from .nucleo import SISTEMA, cargar_cajos, cargar_buscador, cargar_pintor, generar_en_vivo
 from .rag import prompt_con_contexto, lista_fuentes
 from .imagenes import es_pedido_de_dibujo, escribir_prompt
@@ -32,9 +33,13 @@ def texto_de(contenido):
 
 def responder(mensaje, historial, temperatura, usar_rag):
     pregunta = texto_de(mensaje)
+    guidance = tutoring(pregunta, [texto_de(m["content"]) for m in historial if m["role"] == "user"])
+    if pregunta.strip() == "/normal":
+        yield "Volvemos al chat normal."
+        return
 
     # ---- ¿Pide un dibujo? cajos escribe el prompt y SD-Turbo pinta ----
-    if pintor and es_pedido_de_dibujo(pregunta):
+    if not guidance and pintor and es_pedido_de_dibujo(pregunta):
         yield "🎨 Pensando cómo dibujarlo…"
         prompt_en = escribir_prompt(modelo, tok, pregunta)
         ruta, segundos = pintor.dibujar(prompt_en)
@@ -42,7 +47,7 @@ def responder(mensaje, historial, temperatura, usar_rag):
                gr.Image(value=str(ruta), show_label=False)]
         return
 
-    conversacion = [{"role": "system", "content": SISTEMA}]
+    conversacion = [{"role": "system", "content": SISTEMA + guidance}]
     for m in historial:
         # Las fuentes que mostramos al usuario no hace falta reenviarlas al modelo;
         # las imágenes no tienen texto y se saltan
@@ -191,6 +196,11 @@ LANZAR = dict(theme=TEMA, css=CSS, head=HEAD)
 with gr.Blocks(title="llm-cajos") as demo:
     gr.HTML(CABECERA)
     with gr.Column(elem_classes="cajos-chat"):
+        gr.Markdown("**Tutor de Forja** · Empieza con `/forja pista`, `/forja ejemplo` o "
+                    "`/forja práctica` y escribe tu reto en la siguiente línea. "
+                    "Usa `/normal` para salir del modo tutor.")
+        draft = gr.Textbox(placeholder="Pregúntale algo a cajos", show_label=False,
+                           submit_btn="Enviar", stop_btn="Detener", render=False)
         gr.ChatInterface(
             fn=responder,
             chatbot=gr.Chatbot(
@@ -198,8 +208,7 @@ with gr.Blocks(title="llm-cajos") as demo:
                 placeholder=("Escribe abajo para hablar con cajos. Empieza con «dibuja…» y hará una imagen. "
                              "Si consulta su base de conocimiento, verás las fuentes debajo de su respuesta."),
             ),
-            textbox=gr.Textbox(placeholder="Pregúntale algo a cajos", show_label=False,
-                               submit_btn="Enviar", stop_btn="Detener"),
+            textbox=draft,
             # Cada ejemplo solo con la pregunta: así salen como botones dentro del chat
             # vacío y usan los ajustes actuales (con valores de ajustes, Gradio dibuja
             # una tabla ancha que se desborda en el móvil)
@@ -217,6 +226,8 @@ with gr.Blocks(title="llm-cajos") as demo:
             additional_inputs_accordion="Ajustes",
             fill_height=False,
         )
+
+    demo.load(fn=None, inputs=draft, outputs=draft, js=DRAFT_JS)
 
 if __name__ == "__main__":
     demo.launch(inbrowser=True, **LANZAR)   # solo accesible desde tu PC (127.0.0.1)
